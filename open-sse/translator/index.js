@@ -85,7 +85,9 @@ export function translateRequest(sourceFormat, targetFormat, model, body, stream
   // The generic helper inserts OpenAI `role: tool` messages, which a direct
   // Claude→Kiro translator cannot consume and which cannot repair partial
   // parallel tool results.
-  if (targetFormat !== FORMATS.KIRO) {
+  // Codex validates its final wire history; never fill missing outputs on that path.
+  const repairMissingToolResponses = provider !== "codex";
+  if (targetFormat !== FORMATS.KIRO && repairMissingToolResponses) {
     fixMissingToolResponses(result);
   }
 
@@ -99,6 +101,7 @@ export function translateRequest(sourceFormat, targetFormat, model, body, stream
   if (credentials) credentials._clientSessionId = clientSessionId;
 
   const translationOptions = {
+    repairMissingToolResponses,
     preserveCacheControl: targetFormat === FORMATS.OPENAI && !!PROVIDERS[provider]?.quirks?.preserveCacheControl,
   };
 

@@ -6,6 +6,7 @@ import {
   shouldRefreshCredentials,
 } from "../services/oauthCredentialManager.js";
 import { normalizeResponsesInput } from "../translator/formats/responsesApi.js";
+import { validateCodexToolHistory } from "../translator/concerns/codexToolHistory.js";
 import { fetchImageAsBase64 } from "../translator/concerns/image.js";
 import { getModelUpstreamId, getProviderModels } from "../config/providerModels.js";
 import { getThinkingLevels } from "../providers/thinkingLevels.js";
@@ -695,6 +696,7 @@ export class CodexExecutor extends BaseExecutor {
       if (!RESPONSES_API_ALLOWLIST.has(k)) delete body[k];
     }
 
+    validateCodexToolHistory(body.input);
     return body;
   }
 }
