@@ -199,10 +199,10 @@ describe("chat handler session affinity", () => {
     }
   });
 
-  it("disables combo fallback for an explicit plaintext session", async () => {
+  it("keeps combo fallback for an explicit plaintext session", async () => {
     getComboModels.mockResolvedValueOnce(["cx/gpt-5.5", "other/model-b"]);
     await handleChat(chatRequest({ model: "combo-model", input: "hi" }));
-    expect(handleComboChat).toHaveBeenCalledWith(expect.objectContaining({ allowFallback: false }));
+    expect(handleComboChat).toHaveBeenCalledWith(expect.objectContaining({ allowFallback: true }));
   });
 
   it("keeps combo fallback for sessionless plaintext requests", async () => {
@@ -229,14 +229,12 @@ describe("chat handler session affinity", () => {
     expect(mocks.affinityLog).toHaveBeenCalledWith("affinity_unavailable", null, null, "req-1", "fusion_with_encrypted_content");
   });
 
-  it("does not switch explicit sessions to a capacity adapter", async () => {
+  it("switches a plaintext session to a capacity adapter", async () => {
     augmentModelsWithCapacityAdapter.mockReturnValueOnce(["cx/gpt-5.5", "other/vision"]);
-    mocks.getProviderCredentials.mockResolvedValueOnce(creds("conn-aaaa-1", "hit"));
-    mocks.handleChatCore.mockResolvedValueOnce(ok());
-    const res = await handleChat(chatRequest({ model: "cx/gpt-5.5", input: "hi" }));
-    expect(res.status).toBe(200);
-    expect(handleComboChat).not.toHaveBeenCalled();
-    expect(mocks.getProviderCredentials).toHaveBeenCalledTimes(1);
+    await handleChat(chatRequest({ model: "cx/gpt-5.5", input: "hi" }));
+    // A plaintext session key must not block the adapter hop any more.
+    expect(handleComboChat.mock.calls.length).toBe(1);
+    expect(handleComboChat.mock.calls[0][0].models).toEqual(["cx/gpt-5.5", "other/vision"]);
   });
 
   it("passes session key and request id into credential selection and sets headers on hit", async () => {

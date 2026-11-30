@@ -116,22 +116,26 @@ describe("getProviderCredentials durable affinity", () => {
   const opts = { sessionKey: "codex-session-1", apiKey: "k", requestId: "req-1" };
   const identity = () => affinity.affinityIdentity(opts.sessionKey, "codex", opts.apiKey);
 
-  it("creates an owner then keeps hitting it beyond the round-robin sticky limit", async () => {
+  it("records an owner without pinning plaintext turns, then pins ciphertext", async () => {
     const first = await getProviderCredentials("codex", null, "gpt-5.5", opts);
-    expect(first.affinity).toBe("created");
-    for (let i = 0; i < 5; i++) {
-      const next = await getProviderCredentials("codex", null, "gpt-5.5", opts);
-      expect(next).toMatchObject({ affinity: "hit", connectionId: first.connectionId });
-    }
+    expect(first.affinity).toBe("none");
+    expect(await affinity.readOwner(identity())).toMatchObject({ version: 1, connectionId: first.connectionId });
+    // Round-robin sticky limit is 1, so the next plaintext turn moves on even
+    // though an owner exists for this session.
+    const next = await getProviderCredentials("codex", null, "gpt-5.5", opts);
+    expect(next.affinity).toBe("none");
+    expect(next.connectionId).not.toBe(first.connectionId);
     const other = await getProviderCredentials("codex", null, "gpt-5.5", {});
     expect(other.affinity).toBe("none");
-    expect(other.connectionId).not.toBe(first.connectionId);
+    // Ciphertext still returns to the account that recorded the owner.
+    const replay = await getProviderCredentials("codex", null, "gpt-5.5", { ...opts, encryptedContent: true });
+    expect(replay).toMatchObject({ affinity: "hit", connectionId: first.connectionId });
     const evs = events();
-    expect(evs[0]).toMatchObject({ event: "affinity_created", provider: "codex", request_id: "req-1",
+    expect(evs).toHaveLength(1);
+    expect(evs[0]).toMatchObject({ event: "affinity_hit", provider: "codex", request_id: "req-1",
       connection_id: first.connectionId.slice(0, 8) });
     expect(evs[0].session_key_hash).toMatch(/^[0-9a-f]{12}$/);
     expect(JSON.stringify(evs)).not.toContain("codex-session-1");
-    expect(evs.filter((e) => e.event === "affinity_hit")).toHaveLength(5);
   });
 
   it.each([false, true])("retains original owner after seven idle days (encrypted=%s)", async (encryptedContent) => {
@@ -139,7 +143,8 @@ describe("getProviderCredentials durable affinity", () => {
     const first = await getProviderCredentials("codex", null, "gpt-5.5", opts);
     vi.advanceTimersByTime(7 * 86_400_000);
     const next = await getProviderCredentials("codex", null, "gpt-5.5", { ...opts, encryptedContent });
-    expect(next).toMatchObject({ affinity: "hit", connectionId: first.connectionId });
+    if (encryptedContent) expect(next).toMatchObject({ affinity: "hit", connectionId: first.connectionId });
+    else expect(next.affinity).toBe("none");
     expect(events().some((e) => e.event === "affinity_cleared")).toBe(false);
   });
 
@@ -148,7 +153,10 @@ describe("getProviderCredentials durable affinity", () => {
     const conns = await mocks.getProviderConnections();
     const owner = conns.find((c) => c.id === first.connectionId);
     owner["modelLock_gpt-5.5"] = new Date(Date.now() + 60_000).toISOString();
-    expect(await getProviderCredentials("codex", null, "gpt-5.5", opts))
+    // Plaintext ignores the pin, so it simply routes to another account.
+    expect(await getProviderCredentials("codex", null, "gpt-5.5", opts)).toMatchObject({ affinity: "none" });
+    // Ciphertext must still fail closed on its locked owner.
+    expect(await getProviderCredentials("codex", null, "gpt-5.5", { ...opts, encryptedContent: true }))
       .toMatchObject({ affinityUnavailable: true, retryable: true });
     delete owner["modelLock_gpt-5.5"];
     expect(await getProviderCredentials("codex", null, "gpt-5.5", { ...opts, encryptedContent: true }))
@@ -176,7 +184,7 @@ describe("getProviderCredentials durable affinity", () => {
       { ...opts, encryptedContent: true });
     expect(result).toMatchObject({ affinityUnavailable: true, reason: "pinned account excluded", retryable: true });
     expect(store).toEqual(snapshot);
-    expect(events().map((e) => e.event)).toEqual(["affinity_created", "affinity_unavailable"]);
+    expect(events().map((e) => e.event)).toEqual(["affinity_unavailable"]);
   });
 
   it("requires a preexisting owner for ciphertext even with only one active account", async () => {
@@ -197,7 +205,7 @@ describe("getProviderCredentials durable affinity", () => {
     expect(await getProviderCredentials("codex", null, "gpt-5.5", { ...opts, encryptedContent: true }))
       .toMatchObject({ affinityUnavailable: true });
     const first = await getProviderCredentials("codex", null, "gpt-5.5", opts);
-    expect(first.affinity).toBe("created");
+    expect(first.affinity).toBe("none");
     expect(await getProviderCredentials("codex", null, "gpt-5.5", { ...opts, encryptedContent: true }))
       .toMatchObject({ affinity: "hit", connectionId: first.connectionId });
   });
@@ -219,14 +227,14 @@ describe("getProviderCredentials durable affinity", () => {
   it.each(["sessionAccountOwner", "sessionAccountAffinity"])("fails closed without overwriting corrupt %s", async (scope) => {
     store.set(rowKey(scope, identity()), "{broken");
     const snapshot = new Map(store);
-    expect(await getProviderCredentials("codex", null, "gpt-5.5", opts))
+    expect(await getProviderCredentials("codex", null, "gpt-5.5", { ...opts, encryptedContent: true }))
       .toMatchObject({ affinityUnavailable: true, retryable: false });
     expect(store).toEqual(snapshot);
   });
 
   it("respects an immutable winner from another selector", async () => {
     await affinity.claimOwner(identity(), "conn-bbbb-2222");
-    expect(await getProviderCredentials("codex", null, "gpt-5.5", opts))
+    expect(await getProviderCredentials("codex", null, "gpt-5.5", { ...opts, encryptedContent: true }))
       .toMatchObject({ affinity: "hit", connectionId: "conn-bbbb-2222" });
     const result = await affinity.claimOwner(identity(), "conn-aaaa-1111");
     expect(result.owner.connectionId).toBe("conn-bbbb-2222");

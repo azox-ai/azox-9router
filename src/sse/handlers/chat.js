@@ -186,7 +186,9 @@ export async function handleChat(request, clientRawRequest = null) {
             log,
           })
         : null,
-      allowFallback: !extractSessionKey(request?.headers, body),
+      // Only ciphertext replays must stay on the original route; a plaintext
+      // session key no longer suppresses combo fallback (2026-11-30).
+      allowFallback: !containsEncryptedContent(body),
       signal: request?.signal
     });
   }
@@ -194,8 +196,8 @@ export async function handleChat(request, clientRawRequest = null) {
   // Single model request — may still switch to a capacity-adapter model if the
   // target lacks a capability the request needs (e.g. no vision, request has an image).
   const soloAugmented = await filterAdapterModels(keyAccess, augmentModelsWithCapacityAdapter([modelStr], requiredCapabilities, settings), [modelStr]);
-  // A session owner must not be silently replaced by a capacity adapter.
-  if (soloAugmented.length > 1 && !extractSessionKey(request?.headers, body)) {
+  // A ciphertext session owner must not be silently replaced by a capacity adapter.
+  if (soloAugmented.length > 1 && !containsEncryptedContent(body)) {
     const adapterAdded = soloAugmented.filter((m) => m !== modelStr);
     log.info("CHAT", `Capacity adapter for [${[...requiredCapabilities].join(",")}] on "${modelStr}" → trying ${soloAugmented.join(", ")}`);
     return handleComboChat({
@@ -300,7 +302,9 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
               log,
             })
           : null,
-        allowFallback: !extractSessionKey(request?.headers, body),
+        // Only ciphertext replays must stay on the original route; a plaintext
+        // session key no longer suppresses combo fallback (2026-11-30).
+        allowFallback: !containsEncryptedContent(body),
         signal: signal || request?.signal
       });
     }

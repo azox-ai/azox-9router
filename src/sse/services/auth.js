@@ -363,8 +363,13 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
     const settings = await getSettings();
     throwIfAborted(signal);
     const ttl = affinityTtlMs(settings);
+    // 2026-11-30: routing affinity is limited to encrypted reasoning replays.
+    // Plaintext turns never read an owner, so they follow strategy/fallback
+    // instead of staying on one account; they still record an owner so that a
+    // later ciphertext turn in the same session can be pinned.
+    const pinnedRouting = options?.encryptedContent === true;
     let owner = null;
-    if (identity) {
+    if (identity && pinnedRouting) {
       try {
         owner = await resolveOwner(identity);
       } catch {
@@ -489,28 +494,39 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
     }
 
     if (identity && !owner) {
-      let claimed;
-      try {
-        claimed = await claimOwner(identity, connection.id);
-      } catch {
-        affinityLog("affinity_unavailable", identity, null, options?.requestId, "owner_storage_unavailable");
-        return { affinityUnavailable: true, reason: "session ownership storage unavailable", retryable: true };
+      if (!pinnedRouting) {
+        // Record ownership for a future ciphertext replay, but never let it
+        // steer this plaintext turn: the connection chosen by the provider
+        // strategy is dispatched as-is, and a storage failure is not fatal.
+        try {
+          await claimOwner(identity, connection.id);
+        } catch {
+          affinityLog("affinity_unavailable", identity, null, options?.requestId, "owner_storage_unavailable");
+        }
+      } else {
+        let claimed;
+        try {
+          claimed = await claimOwner(identity, connection.id);
+        } catch {
+          affinityLog("affinity_unavailable", identity, null, options?.requestId, "owner_storage_unavailable");
+          return { affinityUnavailable: true, reason: "session ownership storage unavailable", retryable: true };
+        }
+        if (claimed.owner.invalid) {
+          affinityLog("affinity_unavailable", identity, null, options?.requestId, "invalid_owner");
+          return { affinityUnavailable: true, reason: "invalid original account mapping", retryable: false };
+        }
+        // A different worker may have won the SQLite insert. Never dispatch the
+        // losing candidate's credentials or proxy configuration.
+        connection = availableConnections.find(c => c.id === claimed.owner.connectionId);
+        if (!connection) {
+          affinityLog("affinity_unavailable", identity, claimed.owner.connectionId, options?.requestId, "pinned_unavailable_or_locked");
+          return { affinityUnavailable: true, reason: "pinned account unavailable_or_locked", retryable: true };
+        }
+        affinity = claimed.created ? "created" : "hit";
       }
-      if (claimed.owner.invalid) {
-        affinityLog("affinity_unavailable", identity, null, options?.requestId, "invalid_owner");
-        return { affinityUnavailable: true, reason: "invalid original account mapping", retryable: false };
-      }
-      // A different worker may have won the SQLite insert. Never dispatch the
-      // losing candidate's credentials or proxy configuration.
-      connection = availableConnections.find(c => c.id === claimed.owner.connectionId);
-      if (!connection) {
-        affinityLog("affinity_unavailable", identity, claimed.owner.connectionId, options?.requestId, "pinned_unavailable_or_locked");
-        return { affinityUnavailable: true, reason: "pinned account unavailable_or_locked", retryable: true };
-      }
-      affinity = claimed.created ? "created" : "hit";
     }
     throwIfAborted(signal);
-    if (identity) {
+    if (identity && pinnedRouting) {
       try {
         if (ttl > 0) await setPin(identity, connection.id, ttl);
       } catch {
