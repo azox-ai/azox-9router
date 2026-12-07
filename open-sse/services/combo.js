@@ -5,8 +5,8 @@
 import { checkFallbackError, formatRetryAfter } from "./accountFallback.js";
 import { isAbortError, throwIfAborted, waitWithSignal } from "../utils/abort.js";
 import { HTTP_STATUS } from "../config/runtimeConfig.js";
-import { errorResponse, readUpstreamBodyText } from "../utils/error.js";
-import { unavailableResponse } from "../utils/error.js";
+import { errorResponse, readUpstreamBodyText, unavailableResponse } from "../utils/error.js";
+import { classifyClaudeError } from "../utils/claudeCloaking.js";
 import { getCapabilitiesForModel } from "../providers/capabilities.js";
 import { parseModel } from "./model.js";
 import { extractTextContent } from "../translator/formats/gemini.js";
@@ -658,7 +658,16 @@ export async function handleComboChat({
       throwIfAborted(signal);
       // Check if should fallback to next model
       const { provider } = parseModel(modelStr);
-      const { shouldFallback, cooldownMs, requestScoped } = checkFallbackError(result.status, errorText, 0, provider);
+      const claudeError = provider === "claude"
+        ? classifyClaudeError(result.status, errorText, result.headers)
+        : null;
+      const { shouldFallback, cooldownMs, requestScoped } = claudeError
+        ? {
+            shouldFallback: !claudeError.requestScoped,
+            cooldownMs: claudeError.cooldownMs || 0,
+            requestScoped: claudeError.requestScoped === true,
+          }
+        : checkFallbackError(result.status, errorText, 0, provider);
 
       if (!shouldFallback && !requestScoped) {
         log.warn("COMBO", `Model ${modelStr} failed (no fallback)`, { status: result.status });
