@@ -27,7 +27,10 @@ function buildProxyOptions(config) {
     connectionProxyUrl: config.connectionProxyUrl || "",
     connectionNoProxy: config.connectionNoProxy || "",
     vercelRelayUrl: config.vercelRelayUrl || "",
-    strictProxy: false,
+    // Runs on the request path, so keep the same no-direct-egress guarantee.
+    // The pool id lets an unusable strict pool refuse instead of going direct.
+    proxyPoolId: config.proxyPoolId || null,
+    strictProxy: config.strictProxy === true,
   };
 }
 
