@@ -167,7 +167,8 @@ export async function handleStreamingResponse({ providerResponse, provider, mode
   // only when its terminal shape proves success or incompleteness.
   const upstreamContentType = (providerResponse.headers.get("content-type") || "").toLowerCase();
   const providerUsesEmptyContentType = !upstreamContentType && PROVIDERS[provider]?.format === FORMATS.OPENAI_RESPONSES;
-  if (!upstreamContentType.includes("text/event-stream") && !providerUsesEmptyContentType && targetFormat !== FORMATS.OLLAMA) {
+  const isOllamaNdjson = upstreamContentType.includes("application/x-ndjson") && PROVIDERS[provider]?.format === FORMATS.OLLAMA;
+  if (!upstreamContentType.includes("text/event-stream") && !providerUsesEmptyContentType && !isOllamaNdjson) {
     if (upstreamContentType.includes("application/json") || upstreamContentType.endsWith("+json")) {
       const normalized = await normalizeJsonForStream({ providerResponse, provider, model, targetFormat, sourceFormat, customToolNames, streamController, log, reqTag });
       if (normalized.result) return normalized.result;

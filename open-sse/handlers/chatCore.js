@@ -1,5 +1,6 @@
 import { detectFormat, getTargetFormat, resolveTransport } from "../services/provider.js";
 import { translateRequest } from "../translator/index.js";
+import { AntigravityInlineDataError } from "../translator/errors.js";
 import { applyThinking, extractThinking, stripThinkingSuffix } from "../translator/concerns/thinkingUnified.js";
 import { FORMATS } from "../translator/formats.js";
 import { normalizeClaudePassthrough, anchorClaudeCache } from "../translator/formats/claude.js";
@@ -34,6 +35,7 @@ import { stripUnsupportedModalities } from "../translator/concerns/modality.js";
 import { prefetchRemoteImages } from "../translator/concerns/prefetch.js";
 import { defaultClaudeToolType, shouldDefaultClaudeToolType } from "../translator/concerns/toolCall.js";
 import { resolveSessionId } from "../utils/sessionManager.js";
+import { InvalidCodexToolHistoryError } from "../translator/concerns/codexToolHistory.js";
 
 /**
  * Core chat handler - shared between SSE and Worker
@@ -216,7 +218,7 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     // Pass the raw client headers so x-9router-assistant-prefill: preserve keeps working on passthrough.
     if (clientTool === "claude") {
       try {
-        normalizeClaudePassthrough(translatedBody, translatedBody.model, clientRawRequest?.headers || null);
+        normalizeClaudePassthrough(translatedBody, translatedBody.model, clientRawRequest?.headers || null, provider);
       } catch (error) {
         if (error?.code !== "unsupported_tool_constraint") throw error;
         trackPendingRequest(model, provider, connectionId, false, true);
@@ -227,6 +229,7 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     try {
       translatedBody = translateRequest(sourceFormat, targetFormat, upstreamModel, body, stream, credentials, provider, reqLogger, stripList, connectionId, clientTool);
     } catch (error) {
+      if (error instanceof AntigravityInlineDataError) return createErrorResult(HTTP_STATUS.BAD_REQUEST, error.message);
       // A declared tool-compatibility rejection is a client-side 400, not an
       // opaque 500 that a combo would misread as a retryable server error.
       if (error?.code !== "unsupported_tool_constraint") throw error;
@@ -441,6 +444,10 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     reqLogger.logTargetRequest(providerUrl, providerHeaders, finalBody);
   } catch (error) {
     trackPendingRequest(model, provider, connectionId, false, true);
+    if (error instanceof InvalidCodexToolHistoryError) {
+      appendRequestLog({ model, provider, connectionId, status: `FAILED ${HTTP_STATUS.BAD_REQUEST}` }).catch(() => { });
+      return createErrorResult(HTTP_STATUS.BAD_REQUEST, error.message);
+    }
     appendRequestLog({ model, provider, connectionId, status: `FAILED ${error.name === "AbortError" ? 499 : HTTP_STATUS.BAD_GATEWAY}` }).catch(() => { });
     saveRequestDetail(buildRequestDetail({
       provider, model, connectionId,
