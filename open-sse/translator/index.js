@@ -148,7 +148,11 @@ export function translateRequest(sourceFormat, targetFormat, model, body, stream
   // Always normalize to clean OpenAI format when target is OpenAI
   // This handles hybrid requests (e.g., OpenAI messages + Claude tools)
   if (targetFormat === FORMATS.OPENAI) {
-    result = filterToOpenAIFormat(result, translationOptions);
+    result = filterToOpenAIFormat(result, {
+      ...translationOptions,
+      // Decoded Antigravity attachments are ordered text parts, not one prompt string.
+      preserveTextParts: sourceFormat === FORMATS.ANTIGRAVITY,
+    });
   }
 
   // Final step: prepare request for Claude format endpoints

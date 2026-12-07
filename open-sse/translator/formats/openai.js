@@ -8,6 +8,7 @@ export { VALID_OPENAI_CONTENT_TYPES, VALID_OPENAI_MESSAGE_TYPES };
 // Filter messages to OpenAI standard format
 // Remove: thinking, redacted_thinking, signature, and other non-OpenAI blocks
 // opts.preserveCacheControl: keep cache_control on content blocks (e.g. for DashScope/alicode)
+// opts.preserveTextParts: keep multiple text parts as separate blocks
 export function filterToOpenAIFormat(body, opts = {}) {
   if (!body.messages || !Array.isArray(body.messages)) return body;
   const keepCache = !!opts.preserveCacheControl;
@@ -56,7 +57,7 @@ export function filterToOpenAIFormat(body, opts = {}) {
       }
       
       const content = !keepCache && filteredContent.length > 1
-        ? collapseTextParts(filteredContent, { collapseMultipleText: true })
+        ? collapseTextParts(filteredContent, { collapseMultipleText: !opts.preserveTextParts })
         : filteredContent;
       return { ...msg, content };
     }
