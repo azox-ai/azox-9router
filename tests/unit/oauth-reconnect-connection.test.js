@@ -126,6 +126,13 @@ describe("OAuth reconnect keeps the existing connection", () => {
     expect((await db.getProviderConnectionById(other.id)).accessToken).toBe("old-access");
   });
 
+  it("rejects a reconnect id that belongs to an API-key connection", async () => {
+    const apiKey = await db.createProviderConnection({ provider: "claude", authType: "apikey", name: "key", apiKey: "sk-old" });
+    const res = await post("claude", "exchange", { ...exchangeBody, reconnectConnectionId: apiKey.id });
+    expect(res.status).toBe(404);
+    expect(await db.getProviderConnectionById(apiKey.id)).toMatchObject({ authType: "apikey", apiKey: "sk-old" });
+  });
+
   it("without reconnectConnectionId still adds a new connection", async () => {
     const before = (await db.getProviderConnections({ provider: "claude" })).length;
     const res = await post("claude", "exchange", exchangeBody);

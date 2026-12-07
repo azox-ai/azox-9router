@@ -163,7 +163,7 @@ async function completeXaiManualCode(code, state) {
 async function saveOAuthConnection(provider, data, reconnectConnectionId) {
   if (!reconnectConnectionId) return createProviderConnection(data);
   const existing = await getProviderConnectionById(String(reconnectConnectionId));
-  if (!existing || existing.provider !== provider) {
+  if (!existing || existing.provider !== provider || existing.authType !== "oauth") {
     const err = new Error("Connection to reconnect not found for this provider");
     err.code = "RECONNECT_NOT_FOUND";
     throw err;
