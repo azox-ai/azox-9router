@@ -549,5 +549,40 @@
     "accepted_divergences": "Only the three A3 assistant-prefill failures (claude-trailing-user-turn-source-formats.test.js:18,:29; claude-trailing-user-turn.test.js:66) are candidate-only; no test skipped or deleted",
     "evidence": "contract vitest 318 pass / 3 A3; node tests 50/50; full suite upstream 4998 total/49 fail vs candidate 5613 total/38 fail, candidate-only failures are the 3 A3; build exit 0",
     "scope_note": "No auth, credential, network or billing change. Deploy to zbs0 is a separate gated task."
+  },
+  "release_upgrade_v05128": {
+    "upstream": "1f3117cd4102fa576654301a7d7f7b207361492b (v0.5.128)",
+    "fork_parent": "375c64baeaed8f10ecb33a93a5c2015f2de82826 (0.5.123-azox.7)",
+    "merge_base": "5ae63d22847e07042e235b40e1d926b65e509013 (v0.5.123, real ancestor through #26)",
+    "strategy": "true two-parent merge 9b86ce24 (parents 375c64ba, 1f3117cd); integrate with a merge commit so upstream ancestry survives; do not claim ancestry if the PR is squashed",
+    "version": "0.5.128-azox.1",
+    "resolutions": [
+      "open-sse/handlers/chatCore.js, open-sse/translator/formats/claude.js: keep upstream AntigravityInlineDataError 400 and AZOX unsupported_tool_constraint 400; normalizeClaudePassthrough takes raw headers (prefill opt-in) and provider (mid-conversation system role only for claude)",
+      "open-sse/handlers/chatCore/streamingHandler.js: keep AZOX bounded non-SSE reader, sanitized errors and terminal framing; adopt upstream Ollama exemption scoped to application/x-ndjson from an Ollama-format provider",
+      "src/app/api/oauth/[provider]/[action]/route.js: adopt upstream Reconnect (saveOAuthConnection) behind AZOX sanitized OAuth errors; RECONNECT_NOT_FOUND maps to 404 and the target must be an OAuth row of the same provider",
+      "open-sse/services/combo.js, src/sse/services/auth.js: import unions keep AZOX bounded diagnostics/abort helpers plus upstream classifyClaudeError, getAzureDeploymentPool and recoverCodexRateLimitLocks",
+      "src/sse/handlers/chat.js: upstream request-scoped Claude errors return early; AZOX releases the account-mutation attempt on that path too",
+      "open-sse/translator/index.js, formats/openai.js: upstream Antigravity inline text attachments are ordered text parts; AZOX multi-text flattening is skipped for Antigravity sources only",
+      "package.json, cli/package.json, package-lock.json, tests/unit/release-version.node-test.js: 0.5.128-azox.1; root dependency graph unchanged from 0.5.123-azox.7, so notices and standalone closure need no regeneration"
+    ],
+    "carried_fixes": [
+      "a52b72fe fix(translator): keep tool args that stream before the tool id (port of ff02d1f9; upstream still gates buffering on a known tool id)",
+      "8e9db0b2 fix(codex): validate tool call history before dispatch (port of 5479f6e5; local 400 instead of synthesized tool replies)"
+    ],
+    "not_carried": "4384b282 (pin routing affinity for encrypted reasoning) depends on retired session_account_affinity",
+    "retired_stay_removed": [
+      "session_account_affinity",
+      "Contributor",
+      "combo/database export/import"
+    ],
+    "reviewed_upstream_changes": [
+      "Claude 1-hour cache writes and long-context tier compose with #28: 1h tokens are capped at cache_creation and billed inside it, not added on top",
+      "Catalog pricing ranks after explicit PROVIDER_PRICING and never applies to free namespaces",
+      "Codex usage recovery forwards resolved strictProxy and proxyPoolId to the usage GET, including inactive strict pools (tests/unit/codex-quota-recovery.test.js). Portal-owned tokens are not refreshed by this path. Pre-existing limit, follow-up: Codex token refresh ignores proxyOptions (CodexExecutor.refreshCredentials drops them, and chatCore never passes them), so strict pools are not enforced for the OAuth token POST at fork base 375c64ba either; the probe only refreshes under the same needsRefresh condition. The regression test proves option propagation, not refresh transport. Open upstream correctness findings, follow-up: a usage body without normal-window limit_reached reads as not limited, the normal window clears locks for every model (Spark included), and the clear does not compare current lock state with the probe snapshot",
+      "Azure deployment pools are opt-in per connection; combo/fusion bounded aggregation and cancellation contracts unchanged (combo-fusion, combo-body-contract pass)"
+    ],
+    "accepted_divergences": "Only the three A3 assistant-prefill failures (claude-trailing-user-turn-source-formats.test.js x2, claude-trailing-user-turn.test.js x1) are candidate-only; no test skipped or deleted",
+    "evidence": "full suite with isolated HOME/DATA_DIR: upstream v0.5.128 5165 total/69 fail vs candidate 5761 total/44 fail; candidate-only failures are the 3 A3; collection failures identical (embeddings.cloud, nvidia-params); node tests 50/50; npm run build exit 0 for upstream and candidate",
+    "scope_note": "No credential, network or billing configuration change. OAuth reconnect is a new upstream dashboard flow behind the existing /api/oauth login gate. Do not enable new providers on zbs0."
   }
 }
