@@ -218,7 +218,7 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     // Pass the raw client headers so x-9router-assistant-prefill: preserve keeps working on passthrough.
     if (clientTool === "claude") {
       try {
-        normalizeClaudePassthrough(translatedBody, translatedBody.model, clientRawRequest?.headers || null, provider);
+        normalizeClaudePassthrough(translatedBody, translatedBody.model, provider, clientRawRequest?.headers || null);
       } catch (error) {
         if (error?.code !== "unsupported_tool_constraint") throw error;
         trackPendingRequest(model, provider, connectionId, false, true);

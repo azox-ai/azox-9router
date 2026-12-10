@@ -23,7 +23,7 @@ function markers(body) {
 describe("AZOX public Claude request contract", () => {
   it("normalizes native passthrough unless preserve was explicitly requested", () => {
     expect(normalizeClaudePassthrough(native(), model).messages.at(-1).role).toBe("user");
-    expect(normalizeClaudePassthrough(native(), model, new Headers({ "x-9router-assistant-prefill": "preserve" })).messages.at(-1).role).toBe("assistant");
+    expect(normalizeClaudePassthrough(native(), model, null, new Headers({ "x-9router-assistant-prefill": "preserve" })).messages.at(-1).role).toBe("assistant");
   });
 
   it("retains signed reasoning bytes on the prepared request", () => {

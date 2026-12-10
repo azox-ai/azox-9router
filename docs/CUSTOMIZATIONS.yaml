@@ -584,5 +584,35 @@
     "accepted_divergences": "Only the three A3 assistant-prefill failures (claude-trailing-user-turn-source-formats.test.js x2, claude-trailing-user-turn.test.js x1) are candidate-only; no test skipped or deleted",
     "evidence": "full suite with isolated HOME/DATA_DIR: upstream v0.5.128 5165 total/69 fail vs candidate 5761 total/44 fail; candidate-only failures are the 3 A3; collection failures identical (embeddings.cloud, nvidia-params); node tests 50/50; npm run build exit 0 for upstream and candidate",
     "scope_note": "No credential, network or billing configuration change. OAuth reconnect is a new upstream dashboard flow behind the existing /api/oauth login gate. Do not enable new providers on zbs0."
+  },
+  "release_upgrade_v05131": {
+    "upstream": "4dc4d3d292479d348b3a5f4730eb7d7523e51be4 (v0.5.131)",
+    "fork_parent": "c1698b70 (0.5.128-azox.1, merge of #30)",
+    "merge_base": "1f3117cd4102fa576654301a7d7f7b207361492b (v0.5.128, real ancestor through #30)",
+    "strategy": "true two-parent merge (parents c1698b70, 4dc4d3d2); integrate with a merge commit so upstream ancestry survives; do not claim ancestry if the PR is squashed",
+    "version": "0.5.131-azox.1",
+    "resolutions": [
+      "package.json, cli/package.json, CHANGELOG.md: 0.5.131-azox.1 on top of upstream entries",
+      "src/sse/services/auth.js selectProviderCredentials: keep AZOX abort signal (throwIfAborted) and adopt upstream authType filter",
+      "open-sse/translator/formats/claude.js: adopt upstream isKeepableClaudeSignature/restoreSignedThinking and signed empty-text thinking; keep AZOX redacted_thinking pass-through and hasNativeReasoning retention",
+      "normalizeClaudePassthrough signature now matches upstream (body, model, provider) with AZOX rawHeaders moved to the 4th parameter; chatCore and AZOX prefill tests updated (9decision f0d3d141-9b8f-4b10-a72d-361b45f90b84, quyet, reorder_to_upstream, 0.94)",
+      "package-lock.json: wreq-js and @wreq-js bindings 3.3.0 (lock-only, matches upstream ^3.3.0 floor so the lazy runtime never reinstalls); third_party/license-sources.json and THIRD_PARTY_NOTICES.md regenerated for the version bump; standalone closure unchanged"
+    ],
+    "azox_additions": [
+      "AZOX_CLAUDE_CODE_TLS_WIRE: upstream Claude Code TLS/header impersonation wire (claudeTlsClient via wreq-js) for first-party Anthropic is OFF by default; only the exact value 1 enables it; when off wreq-js is never warmed for Claude (open-sse/config/runtimeConfig.js, open-sse/executors/default.js, tests/unit/azox-claude-tls-wire-gate.test.js). 9decision 42d78c97-d802-4b4d-83a2-ace72a5976f1 (quyet, upgrade_tls_gated, 0.93)",
+      "ClaudeExecutor signature capture branch is byte-bounded at 16 MiB; past the cap only the capture branch is cancelled and capture is skipped, the client stream is unaffected (open-sse/executors/claude.js, tests/unit/azox-claude-capture-bound.test.js). 9decision 5ea662d2-301f-408f-8168-d1a1dd779929 (quyet, add_bounded_capture, 0.79)"
+    ],
+    "retired_stay_removed": [
+      "session_account_affinity",
+      "Contributor",
+      "combo/database export/import"
+    ],
+    "reviewed_upstream_changes": [
+      "ClaudeExecutor (claude provider) remembers Anthropic thinking signatures and stores signed thinking for non-Claude clients in a memory-only TTL/size-bounded store; one resend without restored blocks on a thinking-rejected 400",
+      "Proxy keep-alive cap, quota-wording rate-limit fallback, Codex tool-schema uniqueItems strip, custom model declared caps, xAI TTS/STT, Desearch web provider, Mistral executor; no provider is enabled on zbs0 by this upgrade"
+    ],
+    "accepted_divergences": "Only the three A3 assistant-prefill failures (claude-trailing-user-turn-source-formats.test.js x2, claude-trailing-user-turn.test.js x1) are candidate-only; no test skipped or deleted",
+    "evidence": "full suite with isolated HOME/DATA_DIR, env -i, CI=1, maxWorkers=5: upstream v0.5.131 5266 total/67 fail vs candidate 5868 total/42 fail; candidate-only failures are the 3 A3; collection failures identical (embeddings.cloud, nvidia-params); node tests 50/50; third-party notices --check OK; npm run build exit 0 for upstream and candidate",
+    "scope_note": "No credential, network or billing configuration change. Claude traffic keeps native undici TLS unless AZOX_CLAUDE_CODE_TLS_WIRE=1 is set deliberately. Do not enable new providers on zbs0."
   }
 }

@@ -18,7 +18,7 @@ function passthrough(messages, options = {}) {
   return normalizeClaudePassthrough({
     model: options.model || "claude-quill-5",
     messages: structuredClone(messages),
-  }, options.model || "claude-quill-5", options.headers || null);
+  }, options.model || "claude-quill-5", options.provider || null, options.headers || null);
 }
 
 const paths = [
