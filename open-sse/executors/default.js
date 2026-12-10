@@ -133,10 +133,10 @@ export class DefaultExecutor extends BaseExecutor {
   }
 
   // Claude OAuth to first-party Anthropic rides the Claude Code TLS/header wire once wreq-js is loaded.
-  // AZOX: opt-in only (AZOX_CLAUDE_CODE_TLS_WIRE=1); when off, wreq-js is never warmed for Claude.
-  usesClaudeCodeWire({ model, stream, credentials }) {
+  // AZOX: opt-in only (dashboard setting, else AZOX_CLAUDE_CODE_TLS_WIRE=1); when off, wreq-js is never warmed for Claude.
+  usesClaudeCodeWire({ model, stream, credentials, claudeCodeTlsWire }) {
     if (this.provider !== "claude") return false;
-    if (!isAzoxClaudeCodeTlsWireEnabled()) return false;
+    if (!isAzoxClaudeCodeTlsWireEnabled(process.env, claudeCodeTlsWire)) return false;
     if (!isOfficialAnthropicBase(this.buildUrl(model, stream, 0, credentials))) return false;
     return isClaudeTlsReady();
   }

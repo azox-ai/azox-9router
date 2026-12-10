@@ -1,4 +1,4 @@
-import { getProviderConnections, updateProviderConnection } from "@/lib/localDb.js";
+import { getProviderConnections, updateProviderConnection, getSettings } from "@/lib/localDb.js";
 import { getExecutor } from "open-sse/index.js";
 
 async function persistRefreshedCredentials(connection, newCredentials) {
@@ -61,8 +61,11 @@ export async function POST(request) {
 
     const executor = getExecutor(provider);
     const stream = body.stream !== false;
+    // AZOX: honor the dashboard Claude Code TLS toggle here too; undefined falls back to env.
+    const settings = await getSettings().catch(() => ({}));
+    const claudeCodeTlsWire = typeof settings?.claudeCodeTlsWireEnabled === "boolean" ? settings.claudeCodeTlsWireEnabled : undefined;
 
-    let { response } = await executor.execute({ model, body, stream, credentials });
+    let { response } = await executor.execute({ model, body, stream, credentials, claudeCodeTlsWire });
 
     // Auto-refresh token on 401/403 and retry (same as chatCore.js)
     if (response.status === 401 || response.status === 403) {
@@ -70,7 +73,7 @@ export async function POST(request) {
       if (newCredentials?.accessToken || newCredentials?.copilotToken) {
         Object.assign(credentials, newCredentials);
         await persistRefreshedCredentials(connection, newCredentials);
-        ({ response } = await executor.execute({ model, body, stream, credentials }));
+        ({ response } = await executor.execute({ model, body, stream, credentials, claudeCodeTlsWire }));
       }
     }
 

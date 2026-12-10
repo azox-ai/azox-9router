@@ -395,6 +395,8 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         customPromptEnabled: !!chatSettings.customPromptEnabled,
         customPrompt: chatSettings.customPrompt || "",
         reaAllowEnabled: !!chatSettings.reaAllowEnabled,
+        // AZOX: dashboard on/off for the Claude Code TLS wire; undefined falls back to env.
+        claudeCodeTlsWire: typeof chatSettings.claudeCodeTlsWireEnabled === "boolean" ? chatSettings.claudeCodeTlsWireEnabled : undefined,
         pxpipeEnabled: !!chatSettings.pxpipeEnabled,
         pxpipeMinChars: chatSettings.pxpipeMinChars,
         pxpipeTimeoutMs: chatSettings.pxpipeTimeoutMs,

@@ -36,6 +36,7 @@ export {
 export {
   getCombos, getComboById, getComboByName,
   createCombo, updateCombo, deleteCombo,
+  reorderCombos, ComboReorderError,
 } from "./repos/combosRepo.js";
 
 // Aliases (model + custom + mitm)

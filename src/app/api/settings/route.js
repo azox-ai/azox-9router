@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSettings, updateSettings } from "@/lib/localDb";
 import { applyOutboundProxyEnv } from "@/lib/network/outboundProxy";
 import { resetComboRotation } from "open-sse/services/combo.js";
+import { isAzoxClaudeCodeTlsWireEnabled } from "open-sse/config/runtimeConfig.js";
 import bcrypt from "bcryptjs";
 
 export const dynamic = "force-dynamic";
@@ -22,11 +23,14 @@ export async function GET() {
     
     const enableRequestLogs = process.env.ENABLE_REQUEST_LOGS === "true";
     const enableTranslator = process.env.ENABLE_TRANSLATOR === "true";
+    // AZOX: env fallback for the Claude Code TLS wire, shown when the dashboard setting is unset.
+    const claudeCodeTlsWireEnv = isAzoxClaudeCodeTlsWireEnabled(process.env);
     
     return NextResponse.json({ 
       ...safeSettings, 
       enableRequestLogs,
       enableTranslator,
+      claudeCodeTlsWireEnv,
       hasPassword: !!password
     }, { headers: SETTINGS_RESPONSE_HEADERS });
   } catch (error) {
@@ -41,6 +45,12 @@ export async function PATCH(request) {
 
     // Strip protected secrets before any internal handling sets them
     for (const key of PROTECTED_SETTING_KEYS) delete body[key];
+
+    // AZOX: the Claude Code TLS wire toggle is strictly boolean; null clears it back to the env fallback.
+    if (Object.prototype.hasOwnProperty.call(body, "claudeCodeTlsWireEnabled")
+      && body.claudeCodeTlsWireEnabled !== null && typeof body.claudeCodeTlsWireEnabled !== "boolean") {
+      return NextResponse.json({ error: "claudeCodeTlsWireEnabled must be a boolean or null" }, { status: 400 });
+    }
 
     // If updating password, hash it
     if (body.newPassword) {
