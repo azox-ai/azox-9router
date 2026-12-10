@@ -32,11 +32,11 @@ export class ClaudeExecutor extends DefaultExecutor {
 }
 
 // Read the response on a tee'd branch so the client stream is untouched.
-function captureSignedThinking(response, binding, storeBlocks) {
+export function captureSignedThinking(response, binding, storeBlocks, maxBytes = CLAUDE_CAPTURE_MAX_BYTES) {
   if (!response.body) return response;
   const [clientBranch, captureBranch] = response.body.tee();
   const isStream = (response.headers.get("content-type") || "").includes("text/event-stream");
-  collect(captureBranch, isStream)
+  collect(captureBranch, isStream, maxBytes)
     .then((message) => {
       if (!message) return;
       const captured = { content: message.content, ...binding, model: message.model || binding.model };
@@ -47,9 +47,35 @@ function captureSignedThinking(response, binding, storeBlocks) {
   return new Response(clientBranch, { status: response.status, statusText: response.statusText, headers: response.headers });
 }
 
-async function collect(stream, isStream) {
-  const text = await new Response(stream).text();
+// AZOX: bound the capture branch; past the cap it is cancelled and capture is skipped
+// (the client branch keeps streaming).
+export const CLAUDE_CAPTURE_MAX_BYTES = 16 * 1024 * 1024;
+
+async function collect(stream, isStream, maxBytes = CLAUDE_CAPTURE_MAX_BYTES) {
+  const text = await readBoundedText(stream, maxBytes);
+  if (text === null) return null;
   return isStream ? assembleFromSse(text) : JSON.parse(text);
+}
+
+async function readBoundedText(stream, maxBytes) {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 // Rebuild the assistant content (thinking + tool_use only) from Anthropic SSE events.
