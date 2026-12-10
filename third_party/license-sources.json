@@ -409,11 +409,11 @@
     {
       "path": "node_modules/@wreq-js/binding-linux-x64-gnu",
       "name": "@wreq-js/binding-linux-x64-gnu",
-      "version": "3.2.0",
+      "version": "3.3.0",
       "license": "MIT",
       "author": "Oleksandr Herasymov <herasymov7@icloud.com>",
       "repository": "git+https://github.com/sqdshguy/wreq-js.git",
-      "metadata_sha256": "57ef2b7c91d833997b2366a325044a5af825aaa202629446f7567ddfd81782a6",
+      "metadata_sha256": "1da10af47543e45c7b63daef9d92a6d130211789294943fcaa75344d79bde0be",
       "files": []
     },
     {
@@ -917,11 +917,11 @@
     {
       "path": "node_modules/wreq-js",
       "name": "wreq-js",
-      "version": "3.2.0",
+      "version": "3.3.0",
       "license": "MIT",
       "author": "Oleksandr Herasymov <herasymov7@icloud.com>",
       "repository": "git+https://github.com/sqdshguy/wreq-js.git",
-      "metadata_sha256": "c863b4a56c53282ae5700a1fa64f8c40f2c0983824a1291bacc8eb4addb04462",
+      "metadata_sha256": "58dbf551508053a2b3ec4059451414f56a2222c38bed8be4e3f0078cb676073a",
       "files": [
         {
           "path": "third_party/license-sources/wreq-js/LICENSE",

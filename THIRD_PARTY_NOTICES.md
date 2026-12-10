@@ -23,8 +23,8 @@ Possible musl counterparts recorded in `package-lock.json` (whether and which of
 | `@img/sharp-libvips-linuxmusl-arm64` | 1.3.4 | `LGPL-3.0-or-later` |
 | `@img/sharp-linuxmusl-x64` | 0.35.5 | `Apache-2.0` |
 | `@img/sharp-linuxmusl-arm64` | 0.35.5 | `Apache-2.0` |
-| `@wreq-js/binding-linux-x64-musl` | 3.2.0 | `MIT` |
-| `@wreq-js/binding-linux-arm64-musl` | 3.2.0 | `MIT` |
+| `@wreq-js/binding-linux-x64-musl` | 3.3.0 | `MIT` |
+| `@wreq-js/binding-linux-arm64-musl` | 3.3.0 | `MIT` |
 
 ## Specific obligations and elections
 
@@ -95,7 +95,7 @@ How to replace the LGPL library (LGPLv3 section 4(d)(1)):
 | `@smithy/signature-v4` | 5.7.4 | `Apache-2.0` | traced standalone (glibc x64) | `third_party/license-sources/@smithy/signature-v4/LICENSE` |
 | `@smithy/types` | 4.19.0 | `Apache-2.0` | traced standalone (glibc x64) | `third_party/license-sources/@smithy/types/LICENSE` |
 | `@swc/helpers` | 0.5.23 | `Apache-2.0` | traced standalone (glibc x64) | `third_party/license-sources/@swc/helpers/LICENSE` |
-| `@wreq-js/binding-linux-x64-gnu` | 3.2.0 | `MIT` | Dockerfile copy | no license file in package; package.json author: Oleksandr Herasymov <herasymov7@icloud.com>; repository: git+https://github.com/sqdshguy/wreq-js.git |
+| `@wreq-js/binding-linux-x64-gnu` | 3.3.0 | `MIT` | Dockerfile copy | no license file in package; package.json author: Oleksandr Herasymov <herasymov7@icloud.com>; repository: git+https://github.com/sqdshguy/wreq-js.git |
 | `baseline-browser-mapping` | 2.11.34 | `Apache-2.0` | traced standalone (glibc x64) | `third_party/license-sources/baseline-browser-mapping/LICENSE.txt` |
 | `better-sqlite3` | 12.11.1 | `MIT` | traced standalone (glibc x64) | `third_party/license-sources/better-sqlite3/LICENSE` |
 | `bindings` | 1.5.0 | `MIT` | traced standalone (glibc x64) | `third_party/license-sources/bindings/LICENSE.md` |
@@ -129,7 +129,7 @@ How to replace the LGPL library (LGPLv3 section 4(d)(1)):
 | `source-map-js` | 1.2.2 | `BSD-3-Clause` | traced standalone (glibc x64) | `third_party/license-sources/source-map-js/LICENSE` |
 | `sql.js` | 1.15.2 | `MIT` | traced standalone (glibc x64); Dockerfile copy | `third_party/license-sources/sql.js/LICENSE` |
 | `styled-jsx` | 5.1.6 | `MIT` | traced standalone (glibc x64) | `third_party/license-sources/styled-jsx/license.md` |
-| `wreq-js` | 3.2.0 | `MIT` | Dockerfile copy | `third_party/license-sources/wreq-js/LICENSE` |
+| `wreq-js` | 3.3.0 | `MIT` | Dockerfile copy | `third_party/license-sources/wreq-js/LICENSE` |
 | `wsl-utils` | 1.0.1 | `MIT` | traced standalone (glibc x64) | `third_party/license-sources/wsl-utils/license` |
 
 Some packages ship no license file; for them the inventory shows the author and repository from their `package.json`. They are distributed under the license named by their SPDX id, whose standard text appears below in another package's file (MIT or Apache-2.0). No copyright line is invented for them.
