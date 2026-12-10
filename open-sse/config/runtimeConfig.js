@@ -80,6 +80,13 @@ export const FETCH_KEEPALIVE_TIMEOUT_MS = envMs("FETCH_KEEPALIVE_TIMEOUT_MS", DE
 // Idle TTL for the Claude Code TLS transport pool (api.anthropic.com). Env: CLAUDE_TLS_POOL_IDLE_TIMEOUT_MS.
 export const CLAUDE_TLS_POOL_IDLE_TIMEOUT_MS = envMs("CLAUDE_TLS_POOL_IDLE_TIMEOUT_MS", 90 * 1000);
 
+// AZOX: the upstream Claude Code TLS/header impersonation wire for first-party
+// Anthropic is opt-in. Default off keeps native undici TLS and never lazy-loads
+// wreq-js for Claude. Env: AZOX_CLAUDE_CODE_TLS_WIRE=1 to enable.
+export function isAzoxClaudeCodeTlsWireEnabled(env = process.env) {
+  return String(env?.AZOX_CLAUDE_CODE_TLS_WIRE ?? "").trim() === "1";
+}
+
 export function resolveKeepAliveTimeouts() {
   const timeout = envMs("FETCH_KEEPALIVE_TIMEOUT_MS", DEFAULT_KEEPALIVE_TIMEOUT_MS);
   return { keepAliveTimeout: timeout, keepAliveMaxTimeout: timeout };

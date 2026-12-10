@@ -12,6 +12,7 @@ import { stripUnsupportedParams } from "../translator/concerns/paramSupport.js";
 import { extractClaudeSessionIdFromUserId, finalizeClaudeRequest, applyClaudeRequestHeaders, isOfficialAnthropicBase, needsClaudeIdentity, ensureClaudeAccountIdentity } from "../utils/claudeCloaking.js";
 import { wantsGeminiLongDecode, withGeminiLongDecode } from "../utils/geminiLongDecode.js";
 import { claudeTlsFetch, isClaudeTlsReady, isClaudeTlsCertError, disableClaudeTls } from "../services/claudeTlsClient.js";
+import { isAzoxClaudeCodeTlsWireEnabled } from "../config/runtimeConfig.js";
 
 // wreq-js drives the proxy tunnel itself, so proxyAwareFetch hands it the resolved proxy URL.
 // A cert failure (TLS-inspecting proxy/antivirus) replays once on the native path, which owns the insecure fallback.
@@ -132,8 +133,10 @@ export class DefaultExecutor extends BaseExecutor {
   }
 
   // Claude OAuth to first-party Anthropic rides the Claude Code TLS/header wire once wreq-js is loaded.
+  // AZOX: opt-in only (AZOX_CLAUDE_CODE_TLS_WIRE=1); when off, wreq-js is never warmed for Claude.
   usesClaudeCodeWire({ model, stream, credentials }) {
     if (this.provider !== "claude") return false;
+    if (!isAzoxClaudeCodeTlsWireEnabled()) return false;
     if (!isOfficialAnthropicBase(this.buildUrl(model, stream, 0, credentials))) return false;
     return isClaudeTlsReady();
   }
