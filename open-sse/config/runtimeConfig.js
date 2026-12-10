@@ -82,8 +82,10 @@ export const CLAUDE_TLS_POOL_IDLE_TIMEOUT_MS = envMs("CLAUDE_TLS_POOL_IDLE_TIMEO
 
 // AZOX: the upstream Claude Code TLS/header impersonation wire for first-party
 // Anthropic is opt-in. Default off keeps native undici TLS and never lazy-loads
-// wreq-js for Claude. Env: AZOX_CLAUDE_CODE_TLS_WIRE=1 to enable.
-export function isAzoxClaudeCodeTlsWireEnabled(env = process.env) {
+// wreq-js for Claude. The dashboard setting (claudeCodeTlsWireEnabled, passed per
+// request) wins when it is a boolean; otherwise env AZOX_CLAUDE_CODE_TLS_WIRE=1 enables it.
+export function isAzoxClaudeCodeTlsWireEnabled(env = process.env, setting = undefined) {
+  if (typeof setting === "boolean") return setting;
   return String(env?.AZOX_CLAUDE_CODE_TLS_WIRE ?? "").trim() === "1";
 }
 

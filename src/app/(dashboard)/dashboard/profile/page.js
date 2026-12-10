@@ -266,6 +266,22 @@ export default function ProfilePage() {
     }
   };
 
+  // AZOX: Claude Code TLS wire toggle. A boolean overrides env AZOX_CLAUDE_CODE_TLS_WIRE; null returns to the env default.
+  const updateClaudeCodeTlsWire = async (value) => {
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ claudeCodeTlsWireEnabled: value }),
+      });
+      if (res.ok) {
+        setSettings(prev => ({ ...prev, claudeCodeTlsWireEnabled: value }));
+      }
+    } catch (err) {
+      console.error("Failed to update Claude Code TLS wire:", err);
+    }
+  };
+
   const updateComboStrategy = async (strategy) => {
     try {
       const res = await fetch("/api/settings", {
@@ -1463,6 +1479,46 @@ export default function ProfilePage() {
                 {proxyStatus.message}
               </p>
             )}
+          </div>
+        </Card>
+
+        {/* AZOX: Claude Code TLS wire */}
+        <Card>
+          <div className="flex items-center gap-3 mb-4">
+            <div className="p-2 rounded-lg bg-amber-500/10 text-amber-500 shrink-0">
+              <span className="material-symbols-outlined text-[20px]">fingerprint</span>
+            </div>
+            <h3 className="text-base sm:text-lg font-semibold">Claude Code TLS</h3>
+          </div>
+          <div className="flex flex-col gap-4">
+            <div className="flex items-start sm:items-center justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                <p className="font-medium text-sm sm:text-base">Claude Code TLS wire</p>
+                <p className="text-xs sm:text-sm text-text-muted">
+                  Send Claude OAuth requests to api.anthropic.com with the Claude Code TLS fingerprint and header order (wreq-js). Off keeps the native Node TLS.
+                </p>
+              </div>
+              <Toggle
+                checked={typeof settings.claudeCodeTlsWireEnabled === "boolean" ? settings.claudeCodeTlsWireEnabled : settings.claudeCodeTlsWireEnv === true}
+                onChange={(next) => updateClaudeCodeTlsWire(next)}
+                disabled={loading}
+              />
+            </div>
+            <p className="text-xs text-text-muted italic pt-2 border-t border-border/50">
+              {typeof settings.claudeCodeTlsWireEnabled === "boolean"
+                ? `Set from dashboard (${settings.claudeCodeTlsWireEnabled ? "on" : "off"}). Applies to the next request.`
+                : `Following env AZOX_CLAUDE_CODE_TLS_WIRE (currently ${settings.claudeCodeTlsWireEnv ? "on" : "off"}).`}
+              {typeof settings.claudeCodeTlsWireEnabled === "boolean" && (
+                <button
+                  type="button"
+                  className="ml-2 underline hover:text-text-main"
+                  onClick={() => updateClaudeCodeTlsWire(null)}
+                  disabled={loading}
+                >
+                  Use env default
+                </button>
+              )}
+            </p>
           </div>
         </Card>
 

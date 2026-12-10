@@ -80,7 +80,13 @@ export default function CombosPage() {
   const [selectedIds, setSelectedIds] = useState([]);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [reorderSaving, setReorderSaving] = useState(false);
+  const [reorderError, setReorderError] = useState("");
   const { copied, copy } = useCopyToClipboard();
+  const comboListSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
 
   useEffect(() => {
     fetchData();
@@ -120,6 +126,58 @@ export default function CombosPage() {
   };
 
   const clearSelection = () => setSelectedIds([]);
+
+  // AZOX: OmniRoute-style combo ordering. Reordering only works on the full list
+  // (no active search) so the saved order never skips hidden rows. The new order
+  // shows immediately and rolls back if the server rejects it.
+  const canReorder = !normalizedQuery && combos.length > 1 && !reorderSaving;
+  const reorderDisabledReason = reorderSaving
+    ? "Saving order…"
+    : normalizedQuery
+      ? "Clear the search to reorder"
+      : combos.length < 2
+        ? "Need at least 2 combos to reorder"
+        : "";
+
+  const persistComboOrder = async (nextCombos) => {
+    const previous = combos;
+    setCombos(nextCombos);
+    setReorderSaving(true);
+    setReorderError("");
+    try {
+      const res = await fetch("/api/combos/reorder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ comboIds: nextCombos.map((c) => c.id) }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Failed to save order (${res.status})`);
+      if (Array.isArray(data.combos)) {
+        setCombos(data.combos.filter((c) => !c.kind || c.kind === "llm"));
+      }
+    } catch (error) {
+      setCombos(previous);
+      setReorderError(error?.message || "Failed to save combo order");
+    } finally {
+      setReorderSaving(false);
+    }
+  };
+
+  const moveCombo = (index, delta) => {
+    if (!canReorder) return;
+    const target = index + delta;
+    if (target < 0 || target >= combos.length) return;
+    persistComboOrder(arrayMove(combos, index, target));
+  };
+
+  const handleComboDragEnd = (event) => {
+    const { active, over } = event;
+    if (!canReorder || !over || active.id === over.id) return;
+    const oldIndex = combos.findIndex((c) => c.id === active.id);
+    const newIndex = combos.findIndex((c) => c.id === over.id);
+    if (oldIndex === -1 || newIndex === -1) return;
+    persistComboOrder(arrayMove(combos, oldIndex, newIndex));
+  };
 
   const handleGeneratePresets = async (source) => {
     const label = source === "cursor" ? "Cursor Default" : "Claude Default";
@@ -477,6 +535,14 @@ export default function CombosPage() {
         </Card>
       ) : (
         <div className="flex flex-col gap-3">
+          {reorderError && (
+            <div role="alert" className="flex items-center justify-between gap-2 rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2 text-xs text-red-500">
+              <span>{reorderError}</span>
+              <button type="button" onClick={() => setReorderError("")} className="rounded p-0.5 hover:bg-red-500/10" aria-label="Dismiss">
+                <span className="material-symbols-outlined text-[14px]">close</span>
+              </button>
+            </div>
+          )}
           {/* Selection toolbar */}
           <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-black/5 bg-black/[0.015] px-3 py-2 dark:border-white/5 dark:bg-white/[0.02] sm:flex-row sm:items-center sm:justify-between">
             <label className="flex cursor-pointer items-center gap-2 text-xs text-text-muted hover:text-primary select-none">
@@ -500,6 +566,12 @@ export default function CombosPage() {
               {normalizedQuery && (
                 <span className="text-xs text-text-muted">
                   {filteredCombos.length} of {combos.length} shown
+                </span>
+              )}
+              {reorderDisabledReason && combos.length > 1 && (
+                <span className="inline-flex items-center gap-1 text-xs text-text-muted" title="Combo order is used by /v1/models and model pickers">
+                  <span className="material-symbols-outlined text-[14px]">swap_vert</span>
+                  {reorderDisabledReason}
                 </span>
               )}
               {someSelected && (
@@ -557,9 +629,20 @@ export default function CombosPage() {
                   </Card>
                 );
               }
-              return filteredCombos.map((combo) => (
-                <ComboCard
+              return (
+                <DndContext sensors={comboListSensors} collisionDetection={closestCenter} onDragEnd={handleComboDragEnd} modifiers={[restrictToVerticalAxis, restrictToParentElement]}>
+                  <SortableContext items={filteredCombos.map((c) => c.id)} strategy={verticalListSortingStrategy}>
+                    <div className="flex flex-col gap-3">
+              {filteredCombos.map((combo, index) => (
+                <SortableComboCard
                   key={combo.id}
+                  sortId={combo.id}
+                  reorderEnabled={canReorder}
+                  reorderHint={reorderDisabledReason}
+                  isFirst={index === 0}
+                  isLast={index === filteredCombos.length - 1}
+                  onMoveUp={() => moveCombo(index, -1)}
+                  onMoveDown={() => moveCombo(index, 1)}
                   combo={combo}
                   getCaps={getCaps}
                   comboByName={comboByName}
@@ -573,7 +656,11 @@ export default function CombosPage() {
                   selected={selectedIds.includes(combo.id)}
                   onToggleSelect={() => toggleSelect(combo.id)}
                 />
-              ));
+              ))}
+                    </div>
+                  </SortableContext>
+                </DndContext>
+              );
             })()}
           </div>
         </div>
@@ -655,7 +742,59 @@ function getRouterModelStatus(routerModel, activeProviders) {
   return { ready: false, label: "Not configured", providerId };
 }
 
-function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], copied, onCopy, onEdit, onDelete, strategy = {}, onSetStrategy, selected = false, onToggleSelect }) {
+// AZOX: sortable wrapper for the combo list (drag handle + up/down arrows).
+function SortableComboCard({ sortId, reorderEnabled, reorderHint, isFirst, isLast, onMoveUp, onMoveDown, ...cardProps }) {
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useSortable({ id: sortId, disabled: !reorderEnabled });
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    opacity: isDragging ? 0.5 : 1,
+    zIndex: isDragging ? 999 : undefined,
+    position: "relative",
+  };
+  const reorder = {
+    enabled: reorderEnabled,
+    hint: reorderHint,
+    isFirst,
+    isLast,
+    onMoveUp,
+    onMoveDown,
+    handleProps: reorderEnabled ? { ...attributes, ...listeners } : {},
+  };
+  return (
+    <div ref={setNodeRef} style={style} data-combo-id={sortId}>
+      <ComboCard {...cardProps} reorder={reorder} />
+    </div>
+  );
+}
+
+function ComboReorderControls({ name, reorder }) {
+  const { enabled, hint, isFirst, isLast, onMoveUp, onMoveDown, handleProps } = reorder;
+  const arrowClass = (off) => `p-0.5 rounded ${off ? "text-text-muted/20 cursor-not-allowed" : "text-text-muted hover:text-primary hover:bg-black/5 dark:hover:bg-white/5"}`;
+  return (
+    <div className="flex shrink-0 items-center gap-0.5 pt-1 sm:pt-0">
+      <button
+        {...handleProps}
+        type="button"
+        disabled={!enabled}
+        className={`touch-none p-0.5 rounded ${enabled ? "cursor-grab active:cursor-grabbing text-text-muted hover:text-primary" : "cursor-not-allowed text-text-muted/30"}`}
+        title={enabled ? "Drag to reorder" : hint || "Reordering unavailable"}
+        aria-label={`Drag to reorder ${name}`}
+      >
+        <span className="material-symbols-outlined text-[18px]">drag_indicator</span>
+      </button>
+      <div className="flex flex-col">
+        <button type="button" onClick={onMoveUp} disabled={!enabled || isFirst} className={arrowClass(!enabled || isFirst)} title="Move up" aria-label={`Move ${name} up`}>
+          <span className="material-symbols-outlined text-[12px] leading-none">arrow_upward</span>
+        </button>
+        <button type="button" onClick={onMoveDown} disabled={!enabled || isLast} className={arrowClass(!enabled || isLast)} title="Move down" aria-label={`Move ${name} down`}>
+          <span className="material-symbols-outlined text-[12px] leading-none">arrow_downward</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], copied, onCopy, onEdit, onDelete, strategy = {}, onSetStrategy, selected = false, onToggleSelect, reorder = null }) {
   const [showJudgeSelect, setShowJudgeSelect] = useState(false);
   const [showRouterSelect, setShowRouterSelect] = useState(false);
   const [showPolicyModal, setShowPolicyModal] = useState(false);
@@ -673,6 +812,7 @@ function ComboCard({ combo, getCaps, comboByName = {}, activeProviders = [], cop
     <Card padding="sm" className={`group ${selected ? "ring-1 ring-primary/40 bg-primary/[0.03]" : ""}`}>
       <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
+          {reorder && <ComboReorderControls name={combo.name} reorder={reorder} />}
           <label className="flex shrink-0 items-center pt-1 sm:pt-0 cursor-pointer" title="Select combo">
             <input
               type="checkbox"

@@ -55,4 +55,32 @@ describe("AZOX Claude Code TLS wire gate", () => {
     expect(executor.usesClaudeCodeWire({ model: "gpt-5", stream: true, credentials: { apiKey: "k" } })).toBe(false);
     expect(isClaudeTlsReady).not.toHaveBeenCalled();
   });
+
+  it("dashboard setting wins over env when boolean; null/undefined falls back to env", () => {
+    expect(isAzoxClaudeCodeTlsWireEnabled({ AZOX_CLAUDE_CODE_TLS_WIRE: "1" }, false)).toBe(false);
+    expect(isAzoxClaudeCodeTlsWireEnabled({}, true)).toBe(true);
+    expect(isAzoxClaudeCodeTlsWireEnabled({ AZOX_CLAUDE_CODE_TLS_WIRE: "1" }, undefined)).toBe(true);
+    expect(isAzoxClaudeCodeTlsWireEnabled({ AZOX_CLAUDE_CODE_TLS_WIRE: "1" }, null)).toBe(true);
+    expect(isAzoxClaudeCodeTlsWireEnabled({}, "true")).toBe(false);
+  });
+
+  it("per-request claudeCodeTlsWire=true enables the wire with env unset", () => {
+    delete process.env.AZOX_CLAUDE_CODE_TLS_WIRE;
+    const executor = new DefaultExecutor("claude");
+    expect(executor.usesClaudeCodeWire({ model: "claude-sonnet-5-5", stream: true, credentials: { accessToken: "t" }, claudeCodeTlsWire: true })).toBe(true);
+    expect(isClaudeTlsReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("per-request claudeCodeTlsWire=false disables the wire even when env opts in", () => {
+    process.env.AZOX_CLAUDE_CODE_TLS_WIRE = "1";
+    const executor = new DefaultExecutor("claude");
+    expect(executor.usesClaudeCodeWire({ model: "claude-sonnet-5-5", stream: true, credentials: { accessToken: "t" }, claudeCodeTlsWire: false })).toBe(false);
+    expect(isClaudeTlsReady).not.toHaveBeenCalled();
+  });
+
+  it("toggle never enables the wire for non-Claude providers", () => {
+    delete process.env.AZOX_CLAUDE_CODE_TLS_WIRE;
+    const executor = new DefaultExecutor("openai");
+    expect(executor.usesClaudeCodeWire({ model: "gpt-5", stream: true, credentials: { apiKey: "k" }, claudeCodeTlsWire: true })).toBe(false);
+  });
 });

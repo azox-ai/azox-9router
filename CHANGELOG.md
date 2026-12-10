@@ -1,3 +1,8 @@
+# v0.5.131-azox.2 (2026-12-10)
+
+- AZOX: Settings has a **Claude Code TLS** on/off toggle (`claudeCodeTlsWireEnabled`). A boolean setting overrides `AZOX_CLAUDE_CODE_TLS_WIRE` per request; "Use env default" clears it back to the env fallback (default off). See [`docs/CUSTOMIZATIONS.yaml`](docs/CUSTOMIZATIONS.yaml) `azox_claude_tls_toggle_combo_order`.
+- AZOX: combos can be ordered OmniRoute-style — drag handle and up/down arrows on the Combos list, persisted in `combos.sortOrder` via `POST /api/combos/reorder`; new combos go last and `/v1/models` and model pickers follow the order. DB schema version 3 adds the column on boot (pre-schema backup is taken automatically).
+
 # v0.5.131-azox.1 (2026-12-10)
 
 - Merge upstream `v0.5.131` (`4dc4d3d2`) while preserving supported AZOX contracts. See [`docs/CUSTOMIZATIONS.yaml`](docs/CUSTOMIZATIONS.yaml) `release_upgrade_v05131`.

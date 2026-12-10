@@ -614,5 +614,30 @@
     "accepted_divergences": "Only the three A3 assistant-prefill failures (claude-trailing-user-turn-source-formats.test.js x2, claude-trailing-user-turn.test.js x1) are candidate-only; no test skipped or deleted",
     "evidence": "full suite with isolated HOME/DATA_DIR, env -i, CI=1, maxWorkers=5: upstream v0.5.131 5266 total/67 fail vs candidate 5868 total/42 fail; candidate-only failures are the 3 A3; collection failures identical (embeddings.cloud, nvidia-params); node tests 50/50; third-party notices --check OK; npm run build exit 0 for upstream and candidate",
     "scope_note": "No credential, network or billing configuration change. Claude traffic keeps native undici TLS unless AZOX_CLAUDE_CODE_TLS_WIRE=1 is set deliberately. Do not enable new providers on zbs0."
+  },
+  "azox_claude_tls_toggle_combo_order": {
+    "version": "0.5.131-azox.2",
+    "fork_parent": "46ad4ed1 (0.5.131-azox.1, merge of #31)",
+    "claude_code_tls_toggle": [
+      "Settings > Claude Code TLS card toggles settings.claudeCodeTlsWireEnabled (true/false); 'Use env default' stores null so AZOX_CLAUDE_CODE_TLS_WIRE (exact value 1) decides; default remains off (src/app/(dashboard)/dashboard/profile/page.js)",
+      "GET /api/settings exposes claudeCodeTlsWireEnv; PATCH rejects non-boolean/non-null claudeCodeTlsWireEnabled with 400 (src/app/api/settings/route.js)",
+      "Per-request plumbing, no process-global state: src/sse/handlers/chat.js reads the setting and passes claudeCodeTlsWire to handleChatCore, which forwards it to both executor.execute calls; DefaultExecutor.usesClaudeCodeWire calls isAzoxClaudeCodeTlsWireEnabled(env, setting) where a boolean setting wins; translator/send honors it too (open-sse/handlers/chatCore.js, open-sse/executors/default.js, open-sse/config/runtimeConfig.js, src/app/api/translator/send/route.js)",
+      "Only the claude provider is affected; non-Claude providers never use the wire",
+      "9decision df3e1e88-b3f6-4698-84ff-ae06779e1d61 (quyet, option_1 per-request plumbing with env fallback, 0.933)"
+    ],
+    "combo_order": [
+      "combos.sortOrder INTEGER NOT NULL DEFAULT 0 added by additive schema sync; SCHEMA_VERSION 3 triggers the pre-schema backup; legacy rows read 0 and keep createdAt order (src/lib/db/schema.js)",
+      "getCombos orders by sortOrder, createdAt, name; createCombo appends at MAX(sortOrder)+1 in a transaction; reorderCombos(comboIds) validates unique known ids and permutes the subset within the slots it occupies so web search/fetch combos keep their positions, then renumbers 1..n transactionally; ComboReorderError for bad input (src/lib/db/repos/combosRepo.js)",
+      "POST /api/combos/reorder {comboIds} returns the ordered list, 400 on invalid input; covered by dashboardGuard through the /api/combos prefix (src/app/api/combos/reorder/route.js)",
+      "Combos page: @dnd-kit drag handle plus up/down arrows per combo, optimistic update with rollback and inline error; disabled while saving, while a search query is active, or with fewer than 2 combos (src/app/(dashboard)/dashboard/combos/page.js)",
+      "In-combo model ordering is unchanged; OmniRoute's extra routing strategies are not ported",
+      "9decision 40af37ed-5525-4fe1-8b43-388c85863000 (quyet, option_1 combo-list ordering only, 0.954)"
+    ],
+    "tests": [
+      "tests/unit/azox-claude-tls-wire-gate.test.js (setting precedence)",
+      "tests/unit/azox-claude-tls-toggle-plumbing.test.js",
+      "tests/unit/azox-combo-order.test.js",
+      "tests/unit/azox-tls-toggle-combo-order-routes.test.js"
+    ]
   }
 }
