@@ -1,3 +1,7 @@
+# v0.6.1-azox.1 (2026-12-11)
+
+- Merge upstream `v0.6.1` (`2fb8f56f`) while preserving supported AZOX contracts. See [`docs/CUSTOMIZATIONS.yaml`](docs/CUSTOMIZATIONS.yaml) `release_upgrade_v061`.
+
 # v0.5.131-azox.2 (2026-12-10)
 
 - AZOX: Settings has a **Claude Code TLS** on/off toggle (`claudeCodeTlsWireEnabled`). A boolean setting overrides `AZOX_CLAUDE_CODE_TLS_WIRE` per request; "Use env default" clears it back to the env fallback (default off). See [`docs/CUSTOMIZATIONS.yaml`](docs/CUSTOMIZATIONS.yaml) `azox_claude_tls_toggle_combo_order`.
@@ -11,6 +15,28 @@
 # v0.5.128-azox.1 (2026-12-07)
 
 - Merge upstream `v0.5.128` (`1f3117cd`) while preserving supported AZOX contracts. See [`docs/CUSTOMIZATIONS.yaml`](docs/CUSTOMIZATIONS.yaml) `release_upgrade_v05128`.
+
+# v0.6.1 (2026-12-11)
+
+## Features
+- **Google AI Plan**: add the `google-ai-plan` (`gaip`) OAuth provider that serves Gemini 4 and Flash-Lite from a Google AI Ultra allowance through Gemini Interactions — PKCE + OIDC sign-in with a per-sign-in DPoP key bound to the refresh token, Gemini-shaped routing with thought signatures replayed across turns, a billing fence that sends only the plan bearer, Google's 429/403 error matrix, and a dashboard Test that probes the plan quota.
+- **OpenCode Go / Zen**: add OpenCode Console sign-in (device code) as a second auth mode next to API keys; tokens refresh through the Console and the access token is used as the inference bearer.
+- **MiniMax**: discover models live from the OpenAI and Anthropic model endpoints (cached 10 minutes per connection, static list as fallback), publish them in `/v1/models` with MiniMax's own output limits, and add MiniMax-M4 (1M context, 262144 output) plus M3.1 Flash to the API-key catalogs.
+- **API keys**: per-key usage limits in USD or tokens per period (daily/weekly/monthly) and optional expiry — `/v1` answers `401 key_expired` / `429 quota_exceeded` with `x-should-retry: false`; edit a key's name and note, and see a usage meter on each key row.
+- **TTS**: add Eleven v4 Turbo and Fish Audio Drama 3, and accept the voice from the request body.
+- **Dashboard**: liquid-glass restyle across usage, endpoint, provider, combo, quota and CLI tool screens with polished mobile layouts; provider status filter moved into the header; clear button on inputs; new connections prefilled with the next free `<provider> <n>` name; toggle media provider connections from their cards.
+- **i18n**: translate the Combos and Token Saver pages (vi, zh-CN, id, th), including placeholders, titles and aria labels.
+
+## Fixes
+- **Auth**: release a 429 lock as soon as a fresh usage read shows quota is back (reset or bought outside 9Router), and run Claude/Codex lock probes in the background while another account serves; 401/403 and soft failures keep the lock.
+- **Claude**: probe the live OAuth usage endpoint to clear locks reset in claude.ai or Claude Code (at most once per connection every 5 minutes), and clear model locks after the dashboard reset consumes a grant.
+- **Token Saver**: keep the Claude Code identity block first on single-block system prompts so OAuth-backed Anthropic nodes stop 429-locking Opus/Sonnet.
+- **Codex**: hold the Responses handshake through `response.metadata` so an in-stream overload fails over or returns a real 503 instead of an empty 200; strip regex lookahead/lookbehind from tool schema `pattern` that Codex rejects.
+- **Responses**: time out stalled upstream SSE while buffering a JSON reply and return a routable 504 so combos fall back (default 120s, `RESPONSES_JSON_IDLE_TIMEOUT_MS`).
+- **OpenRouter**: route TTS through `/api/v1/audio/speech` and return the binary audio with the upstream content type.
+- **OpenCode Go**: omit `stop` when forwarding requests to Muse Ember 1.1 Free so the upstream accepts clients that send stop sequences.
+- **Headroom**: resolve the pipx venv before probing so extras detection and install target the right Python, and handle paths with spaces.
+- **Security**: bump node-forge, dompurify, ws, cross-spawn and minimatch to patched versions; `npm audit` is clean for root and CLI.
 
 # v0.5.131 (2026-12-09)
 

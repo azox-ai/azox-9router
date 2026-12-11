@@ -33,7 +33,7 @@ export function createSSEStream(options = {}) {
   // formats (Gemini family, Ollama, Kiro, ...) keep the pre-existing behaviour:
   // forward frames and never synthesize a failure that the client cannot parse.
   const tracksTerminal = [FORMATS.OPENAI, FORMATS.OPENAI_RESPONSES, FORMATS.CLAUDE].includes(clientFormat);
-  const isGeminiFamilyProvider = provider === "antigravity" || provider === "gemini" || provider === "vertex";
+  const isGeminiFamilyProvider = provider === "antigravity" || provider === "gemini" || provider === "vertex" || provider === "google-ai-plan";
   const parser = createSSEFrameParser({ ndjson: providerFormat === FORMATS.OLLAMA });
   const logDecoder = reqLogger ? new TextDecoder("utf-8") : null;
   const state = translated ? {

@@ -361,6 +361,8 @@ export async function GET(request, { params }) {
         "muse",
         "glm",
         "nous",
+        "opencode-go",
+        "opencode-zen",
       ];
       let deviceData;
       if (noPkceDeviceProviders.includes(provider)) {
@@ -657,7 +659,7 @@ export async function POST(request, { params }) {
       }
 
       // Providers that don't use PKCE for device code
-      const noPkceProviders = ["github", "kimi", "kimi-coding", "kilocode", "codebuddy-cn", "codebuddy-intl", "glm", "nous"];
+      const noPkceProviders = ["github", "kimi", "kimi-coding", "kilocode", "codebuddy-cn", "codebuddy-intl", "glm", "nous", "opencode-go", "opencode-zen"];
       let result;
       if (noPkceProviders.includes(provider)) {
         // kimi needs extraData._kimiDeviceId for stable X-Msh-Device-Id (CLIProxyAPI parity)
