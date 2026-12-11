@@ -639,5 +639,40 @@
       "tests/unit/azox-combo-order.test.js",
       "tests/unit/azox-tls-toggle-combo-order-routes.test.js"
     ]
+  },
+  "release_upgrade_v061": {
+    "upstream": "2fb8f56fc8c3ea1a6c583e13a6dd46f8788563ce (v0.6.1)",
+    "fork_parent": "bc55c092 (0.5.131-azox.2, merge of #32)",
+    "merge_base": "4dc4d3d292479d348b3a5f4730eb7d7523e51be4 (v0.5.131)",
+    "strategy": "true two-parent merge 703cfff7 (parents bc55c092, 2fb8f56f); integrate with a merge commit so upstream ancestry survives; do not claim ancestry if the PR is squashed",
+    "version": "0.6.1-azox.1",
+    "resolutions": [
+      "CHANGELOG.md, package.json, cli/package.json: 0.6.1-azox.1 on top of upstream v0.6.1; package-lock regenerated with upstream dependency/CVE bumps and release-version test pinned to v0.6.1-azox.1",
+      "open-sse/transformer/streamToJsonConverter.js and open-sse/handlers/chatCore/sseToJsonHandler.js: keep AZOX bounded SSE frame parsing and terminal framing/error sanitization; adopt upstream Responses JSON idle timeout as a 504",
+      "open-sse/executors/codex.js and open-sse/handlers/chatCore.js: adopt upstream Codex metadata handshake, startup overload/idle-timeout handling and clientRequestedStreaming plumbing while retaining AZOX bootstrap and abort contracts",
+      "open-sse/utils/stream.js: keep AZOX stream implementation and port upstream google-ai-plan into the Gemini-family provider classification",
+      "src/lib/db/index.js and tests/unit/key-access-migration.test.js: keep retired exportDb/importDb removed and retain AZOX SCHEMA_VERSION 3 sortOrder migration alongside upstream key-access columns/index",
+      "src/sse/services/auth.js: keep AZOX abort/mutation guards and adopt Codex/Claude quota recovery plus usage-triggered 429 release; portal-managed credentials remain token/identity protected by updateProviderConnection",
+      "THIRD_PARTY_NOTICES.md: regenerated/checked against updated package-lock; standalone closure unchanged"
+    ],
+    "azox_additions": [
+      "Claude usage lock recovery forwards resolved strictProxy and proxyPoolId to the token refresh and usage GET, matching the Codex probe contract (001cf815); upstream v0.6.1 forced strictProxy false on this request-path probe (src/sse/services/claudeQuotaRecovery.js, tests/unit/claude-quota-recovery.test.js)"
+    ],
+    "retired_stay_removed": [
+      "session_account_affinity",
+      "Contributor",
+      "combo/database export/import"
+    ],
+    "reviewed_upstream_changes": [
+      "Responses API JSON conversion now has a bounded idle timeout (default 120 seconds); idle timeout maps to 504 while upstream terminal framing and other failures remain sanitized",
+      "Codex SSE keeps response.metadata handshake, detects startup overload before normal streaming, retries single-account requests without account switching, and propagates clientRequestedStreaming to executor selection",
+      "New provider implementations and dashboard/OAuth routes from upstream remain source-only in this upgrade; no new provider is enabled or configured on zbs0",
+      "API key migration adds note/limitType/limitValue/limitReset/expiresAt columns and idx_uh_key_ts while AZOX schema version 3 combo ordering remains",
+      "Upstream Codex/Claude quota recovery and usage-triggered 429 release (releaseRateLimitFromUsage) adopted: locks clear only after a live usage read proves capacity, probes are throttled per connection (Codex 180s, Claude 300s), and a 429 newer than the read is kept. Writes go through updateProviderConnection, so Portal-managed rows keep their access token, identity and token version; refresh uses refreshAndUpdateCredentials and its Portal guard",
+      "Upstream limit, follow-up: releaseRateLimitFromUsage writes without the AZOX mutation-attempt/abort helper; it only clears 429 health state after the re-read and timestamp check"
+    ],
+    "accepted_divergences": "Only the three A3 assistant-prefill failures (claude-trailing-user-turn-source-formats.test.js x2, claude-trailing-user-turn.test.js x1) are candidate-only; no test skipped or deleted. The two collection failures (embeddings.cloud, nvidia-params) and five pre-existing Codex refresh/settings failures are identical between upstream and candidate.",
+    "evidence": "full suite with isolated HOME/DATA_DIR, env -i, CI=1, maxWorkers=5: upstream v0.6.1 5326 total/71 failed vs candidate 5945 total/45 failed; candidate-only failures are the 3 A3; collection failures identical (embeddings.cloud, nvidia-params); node tests 50/50; targeted quota/stream/migration/idle-timeout tests pass; third-party notices --check OK; npm run build exit 0 for upstream and candidate; ESLint has 141 pre-existing errors on both trees with no candidate-only errors; git diff --check OK",
+    "scope_note": "No auth, credential, network or billing configuration change is authorized by this source upgrade. New upstream provider code is not enabled on zbs0. Snapshot/rehearsal and dev deployment remain separate gated actions; production is excluded."
   }
 }
