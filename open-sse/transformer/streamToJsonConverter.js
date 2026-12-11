@@ -1,4 +1,5 @@
 import { createSSEFrameParser, parseSSEFrame } from "../utils/sseFrameParser.js";
+import { readResponsesJsonChunk } from "../utils/responsesJsonIdleTimeout.js";
 
 const EMPTY_USAGE = { input_tokens: 0, output_tokens: 0, total_tokens: 0 };
 
@@ -77,7 +78,7 @@ export async function convertResponsesStreamToJson(stream) {
   let completedRead = false;
   try {
     while (true) {
-      const { done, value } = await reader.read();
+      const { done, value } = await readResponsesJsonChunk(reader);
       if (done) { completedRead = true; break; }
       for (const frame of parser.push(value)) processFrame(frame);
       if (state.terminal) break;
