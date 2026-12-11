@@ -673,6 +673,20 @@
     ],
     "accepted_divergences": "Only the three A3 assistant-prefill failures (claude-trailing-user-turn-source-formats.test.js x2, claude-trailing-user-turn.test.js x1) are candidate-only; no test skipped or deleted. The two collection failures (embeddings.cloud, nvidia-params) and five pre-existing Codex refresh/settings failures are identical between upstream and candidate.",
     "evidence": "full suite with isolated HOME/DATA_DIR, env -i, CI=1, maxWorkers=5: upstream v0.6.1 5326 total/71 failed vs candidate 5945 total/45 failed; candidate-only failures are the 3 A3; collection failures identical (embeddings.cloud, nvidia-params); node tests 50/50; targeted quota/stream/migration/idle-timeout tests pass; third-party notices --check OK; npm run build exit 0 for upstream and candidate; ESLint has 141 pre-existing errors on both trees with no candidate-only errors; git diff --check OK",
-    "scope_note": "No auth, credential, network or billing configuration change is authorized by this source upgrade. New upstream provider code is not enabled on zbs0. Snapshot/rehearsal and dev deployment remain separate gated actions; production is excluded."
+    "scope_note": "No auth, credential, network or billing configuration change is authorized by this source upgrade. New upstream provider code is not enabled on zbs0. Snapshot/rehearsal and dev deployment remain separate gated actions; production is excluded.",
+    "dev_deployment": {
+      "target": "zbs0 dev llm-gateway-9router (compose project llm-gateway, service ninerouter)",
+      "image": "llm-gateway/9router:0.6.1-azox.1-d06c79e8",
+      "image_id": "sha256:187a3fb5c3be1dcf210f337c41a0cca1cfd036f59591e81c20e6171069283623",
+      "source_commit": "d06c79e86b1c320c93f27dadf80292a05f7da872",
+      "previous_image": "llm-gateway/9router:0.5.131-azox.2-bc55c092",
+      "cutover_at": "2026-12-11T15:59:45Z",
+      "approval": "Principal chat approval in Yolo: snapshot + rehearsal, then explicit 'Deploy đi' while the OpenAI Codex incident was still in monitoring (principal waived the resolved-status precondition).",
+      "pre_deploy": "VACUUM INTO snapshot plus read-only tar of other data kept on host (not deleted); migration rehearsal on an isolated copy added apiKeys note/limitType/limitValue/limitReset/expiresAt, integrity ok, temporary volume/container removed.",
+      "result": "Auto-rollback cutover RESULT=SUCCESS; integrity ok; table counts apiKeys 1, combos 10, providerConnections 8, settings 1, _meta 4 match rehearsal; 5 sibling containers unchanged; health 200 for 3 minutes with RestartCount 0; live Codex and Claude router_attempt events status 200 after cutover.",
+      "observations": "cc/claude-opus-5-5 occasionally returns empty stop and combo falls through (pre-existing behaviour since v0.5.112); gcli/grok-4.7 returns 404 in 9router-combo--high (combo configuration, not this upgrade).",
+      "rollback": "Recreate ninerouter with the compose files recorded in the restricted predeploy bundle (rollback-compose-files.json); previous image retained on host.",
+      "limits": "Dev only; production excluded. No dedicated synthetic smoke request; smoke evidence is live traffic. Manager self-review, independent_review: false."
+    }
   }
 }

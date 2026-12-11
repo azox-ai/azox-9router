@@ -1,6 +1,8 @@
 # v0.6.1-azox.1 (2026-12-11)
 
 - Merge upstream `v0.6.1` (`2fb8f56f`) while preserving supported AZOX contracts. See [`docs/CUSTOMIZATIONS.yaml`](docs/CUSTOMIZATIONS.yaml) `release_upgrade_v061`.
+- AZOX: Claude quota-recovery probe honors the connection's strict proxy policy (`strictProxy`, `proxyPoolId`), matching the Codex recovery probe.
+- Deployed to zbs0 dev `llm-gateway-9router` as `llm-gateway/9router:0.6.1-azox.1-d06c79e8` after snapshot and migration rehearsal; production excluded. Evidence in `release_upgrade_v061.dev_deployment`.
 
 # v0.5.131-azox.2 (2026-12-10)
 
