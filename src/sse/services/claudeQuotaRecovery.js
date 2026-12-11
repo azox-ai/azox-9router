@@ -28,7 +28,11 @@ function buildProxyOptions(config) {
     connectionProxyUrl: config.connectionProxyUrl || "",
     connectionNoProxy: config.connectionNoProxy || "",
     vercelRelayUrl: config.vercelRelayUrl || "",
-    strictProxy: false,
+    // AZOX: runs on the request path, so keep the same no-direct-egress
+    // guarantee as the Codex recovery probe. The pool id lets an unusable
+    // strict pool refuse instead of going direct.
+    proxyPoolId: config.proxyPoolId || null,
+    strictProxy: config.strictProxy === true,
   };
 }
 

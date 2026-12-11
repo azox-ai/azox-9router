@@ -143,6 +143,21 @@ describe("Claude usage lock recovery", () => {
     }));
   });
 
+  it("honors the connection's strict proxy policy during recovery", async () => {
+    mocks.getProviderConnections.mockResolvedValue([lockedConnection()]);
+    // Inactive strict pool: no proxy url, so only the pool id tells the
+    // transport that direct egress is forbidden.
+    mocks.resolveConnectionProxyConfig.mockResolvedValue({ strictProxy: true, proxyPoolId: "pool-1" });
+    mocks.getClaudeUsage.mockResolvedValue(healthyUsage({ "session (5h)": { used: 100, remainingPercentage: 0 } }));
+
+    const { recoverClaudeRateLimitLocks } = await import("@/sse/services/claudeQuotaRecovery.js");
+
+    await expect(recoverClaudeRateLimitLocks("claude", MODEL)).resolves.toBe(false);
+    const strict = expect.objectContaining({ strictProxy: true, proxyPoolId: "pool-1" });
+    expect(mocks.refreshAndUpdateCredentials).toHaveBeenCalledWith(expect.any(Object), false, strict);
+    expect(mocks.getClaudeUsage).toHaveBeenCalledWith("token", strict, { force: true });
+  });
+
   it("keeps the lock while upstream still reports 100% utilization", async () => {
     mocks.getProviderConnections.mockResolvedValue([lockedConnection()]);
     mocks.getClaudeUsage.mockResolvedValue(healthyUsage({ "session (5h)": { used: 100, remainingPercentage: 0 } }));
