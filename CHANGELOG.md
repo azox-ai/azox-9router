@@ -1,6 +1,7 @@
-# v0.6.1-azox.2 (unreleased)
+# v0.6.1-azox.2 (2026-12-14)
 
 - AZOX: Codex recovers once from HTTP 400 `invalid_encrypted_content` by retrying on the same account without prior reasoning state (upstream OpenCode sanitize approach); other errors and a second rejection pass through unchanged. See [`docs/CUSTOMIZATIONS.yaml`](docs/CUSTOMIZATIONS.yaml) `azox_codex_invalid_encrypted_content_recovery`.
+- Deployed to zbs0 dev `llm-gateway-9router` as `llm-gateway/9router:0.6.1-azox.2-55ebf685` after snapshot; production excluded. Evidence in `azox_codex_invalid_encrypted_content_recovery.dev_deployment`.
 
 # v0.6.1-azox.1 (2026-12-11)
 
