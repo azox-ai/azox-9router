@@ -688,5 +688,13 @@
       "rollback": "Recreate ninerouter with the compose files recorded in the restricted predeploy bundle (rollback-compose-files.json); previous image retained on host.",
       "limits": "Dev only; production excluded. No dedicated synthetic smoke request; smoke evidence is live traffic. Manager self-review, independent_review: false."
     }
+  },
+  "azox_codex_invalid_encrypted_content_recovery": {
+    "version": "0.6.1-azox.2",
+    "fork_parent": "85c00bc3",
+    "problem": "Codex (store=false) rejects replayed reasoning state it cannot decrypt with HTTP 400 error.code invalid_encrypted_content; the client keeps replaying the same state, so every later turn of that conversation fails.",
+    "behavior": "CodexExecutor.execute keeps an untouched copy of the request body when input carries reasoning state. On HTTP 400 with error.code invalid_encrypted_content it retries exactly once on the same account/proxy with every type=reasoning item removed and encrypted_content/reasoning_encrypted_content stripped from other items; input order, tool call/output pairs, reasoning settings and include are preserved. Any other status or code, a request without reasoning state, or a second rejection is returned unchanged. Ciphertext is not logged.",
+    "upstream_reference": "Mirrors sanitizeResponsesItems in upstream open-sse/executors/opencode*.js (drop whole reasoning items, strip ciphertext). Upstream v0.6.2 (467e8ed7) has no Codex handling for this error; this recovery is reactive, so healthy reasoning continuity is kept on the first attempt.",
+    "tests": "tests/unit/codex-invalid-encrypted-content.test.js"
   }
 }

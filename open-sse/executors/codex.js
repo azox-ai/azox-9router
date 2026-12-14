@@ -41,6 +41,42 @@ function isCodexResponsesLiteModel(model) {
   return getProviderModels("cx").some((entry) => entry.id === baseId && entry.responsesLite === true);
 }
 
+// Codex rejects reasoning state it cannot decrypt (e.g. issued to another account or session).
+const CODEX_INVALID_ENCRYPTED_CONTENT_CODE = "invalid_encrypted_content";
+const ENCRYPTED_REASONING_FIELDS = ["encrypted_content", "reasoning_encrypted_content"];
+
+function isReasoningStateItem(item) {
+  return !!item && typeof item === "object" && !Array.isArray(item)
+    && (item.type === "reasoning" || ENCRYPTED_REASONING_FIELDS.some((field) => field in item));
+}
+
+function hasReasoningState(body) {
+  return Array.isArray(body?.input) && body.input.some(isReasoningStateItem);
+}
+
+// Same approach as the upstream OpenCode executors: drop whole reasoning items (a bare item
+// without its ciphertext is unresolvable when store=false) and strip ciphertext elsewhere.
+function stripReasoningState(body) {
+  body.input = body.input.filter((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return true;
+    if (item.type === "reasoning") return false;
+    for (const field of ENCRYPTED_REASONING_FIELDS) delete item[field];
+    return true;
+  });
+  return body;
+}
+
+// Reads a clone of a 400 body so the original response stays untouched for the caller.
+async function isInvalidEncryptedContent(response) {
+  if (response?.status !== HTTP_STATUS.BAD_REQUEST || !response.body) return false;
+  try {
+    const parsed = JSON.parse(await response.clone().text());
+    return parsed?.error?.code === CODEX_INVALID_ENCRYPTED_CONTENT_CODE;
+  } catch {
+    return false;
+  }
+}
+
 // Server-generated item id prefixes that Codex /responses cannot resolve when store=false
 const SERVER_ID_PATTERN = /^(rs|fc|resp|msg)_/;
 
@@ -377,8 +413,23 @@ export class CodexExecutor extends BaseExecutor {
     const accountCount = args.credentials?.availableAccountCount;
     const singleAccount = accountCount != null && Number(accountCount) <= 1;
     let attempt = 0;
+    // transformRequest mutates the body, so keep an untouched copy for a one-time recovery
+    // when Codex cannot decrypt replayed reasoning state (HTTP 400 invalid_encrypted_content).
+    let reasoningRecoveryBody = null;
+    if (hasReasoningState(args.body)) {
+      try { reasoningRecoveryBody = structuredClone(args.body); } catch { /* fail-open: no recovery */ }
+    }
     while (true) {
       const result = await super.execute(args);
+      if (reasoningRecoveryBody && await isInvalidEncryptedContent(result.response)) {
+        const sanitizedBody = stripReasoningState(reasoningRecoveryBody);
+        reasoningRecoveryBody = null;
+        args.log?.warn?.("RETRY", "CODEX | invalid_encrypted_content → retry once without prior reasoning state");
+        dbg("CODEX", "invalid_encrypted_content → retry once without prior reasoning state");
+        await result.response.body?.cancel().catch(() => {});
+        args = { ...args, body: sanitizedBody };
+        continue;
+      }
       const peek = await this._peekSseTransientError(result.response, args.clientRequestedStreaming === false);
       if (peek.timeoutError) {
         result.response = errorResponse(HTTP_STATUS.GATEWAY_TIMEOUT, peek.timeoutError.message);

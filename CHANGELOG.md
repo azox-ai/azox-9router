@@ -1,3 +1,7 @@
+# v0.6.1-azox.2 (unreleased)
+
+- AZOX: Codex recovers once from HTTP 400 `invalid_encrypted_content` by retrying on the same account without prior reasoning state (upstream OpenCode sanitize approach); other errors and a second rejection pass through unchanged. See [`docs/CUSTOMIZATIONS.yaml`](docs/CUSTOMIZATIONS.yaml) `azox_codex_invalid_encrypted_content_recovery`.
+
 # v0.6.1-azox.1 (2026-12-11)
 
 - Merge upstream `v0.6.1` (`2fb8f56f`) while preserving supported AZOX contracts. See [`docs/CUSTOMIZATIONS.yaml`](docs/CUSTOMIZATIONS.yaml) `release_upgrade_v061`.
