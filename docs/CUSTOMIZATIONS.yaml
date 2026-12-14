@@ -688,5 +688,32 @@
       "rollback": "Recreate ninerouter with the compose files recorded in the restricted predeploy bundle (rollback-compose-files.json); previous image retained on host.",
       "limits": "Dev only; production excluded. No dedicated synthetic smoke request; smoke evidence is live traffic. Manager self-review, independent_review: false."
     }
+  },
+  "azox_codex_invalid_encrypted_content_recovery": {
+    "version": "0.6.1-azox.2",
+    "fork_parent": "85c00bc3",
+    "problem": "Codex (store=false) rejects replayed reasoning state it cannot decrypt with HTTP 400 error.code invalid_encrypted_content; the client keeps replaying the same state, so every later turn of that conversation fails.",
+    "behavior": "CodexExecutor.execute inspects a bounded (16 KiB, 2 s) clone of an HTTP 400 body. When error.code is invalid_encrypted_content and the prepared request carried reasoning state, it re-sends that exact prepared request once (same URL, headers, account, proxy, prompt_cache_key) via BaseExecutor.execute replayRequest, with every type=reasoning item removed and encrypted_content/reasoning_encrypted_content stripped from other items; input order, tool call/output pairs, reasoning settings and include are preserved. Any other status or code, an oversized or stalled error body, a request without reasoning state, or a second rejection is returned unchanged. Ciphertext is not logged.",
+    "upstream_reference": "Mirrors sanitizeResponsesItems in upstream open-sse/executors/opencode*.js (drop whole reasoning items, strip ciphertext). Upstream v0.6.2 (467e8ed7) has no Codex handling for this error; this recovery is reactive, so healthy reasoning continuity is kept on the first attempt.",
+    "tests": "tests/unit/codex-invalid-encrypted-content.test.js, tests/unit/codex-invalid-encrypted-content-wire.test.js",
+    "base_executor_hook": "BaseExecutor.execute accepts optional replayRequest {url, headers, transformedBody}: one URL attempt, no transformRequest/buildHeaders/provider header override. Unused by other executors.",
+    "status": "released",
+    "pull_request": "https://github.com/azox-ai/azox-9router/pull/35",
+    "release_tag": "v0.6.1-azox.2",
+    "upgrade_note": "Keep on every upstream merge: re-check open-sse/executors/codex.js execute() and BaseExecutor.execute replayRequest; if upstream adds its own invalid_encrypted_content handling, prefer upstream and drop this customization after re-running both tests.",
+    "known_limits": "Recovery path verified by mocked unit and fetch-level wire tests; not yet observed on live traffic at deploy time. Pre-existing: compact URL selection reads the shared-instance _isCompact flag across concurrent requests (unchanged by this fix).",
+    "dev_deployment": {
+      "target": "zbs0 dev llm-gateway-9router (compose project llm-gateway, service ninerouter)",
+      "image": "llm-gateway/9router:0.6.1-azox.2-55ebf685",
+      "image_id": "sha256:dde93fa01a7479c94ae33059de1d7bd973b3b11bfe5f4cfffe371246ff72272b",
+      "source_commit": "55ebf68525db74029dcec80f119ebff1084b780b",
+      "previous_image": "llm-gateway/9router:0.6.1-azox.1-d06c79e8",
+      "cutover_at": "2026-12-14T06:37:05Z",
+      "approval": "Principal chat approval in Yolo ('duyệt' on the fix + PR + zbs0 deploy plan); merge and tag requested afterwards.",
+      "pre_deploy": "VACUUM INTO snapshot (integrity ok) plus read-only tar of other data kept on host in a restricted predeploy bundle; no schema change.",
+      "result": "Auto-rollback cutover RESULT=SUCCESS; integrity ok; table counts apiKeys 1, combos 11, providerConnections 8, settings 1, _meta 4 unchanged; 5 sibling containers unchanged; health 200 for 3 minutes with RestartCount 0; 25 Codex router_attempt events all status 200, no invalid_encrypted_content seen yet.",
+      "rollback": "Recreate ninerouter with the compose files recorded in the restricted predeploy bundle (image llm-gateway/9router:0.6.1-azox.1-d06c79e8); no data restore needed.",
+      "tag_note": "The release tag commit adds only version bump and documentation on top of the deployed source commit."
+    }
   }
 }
