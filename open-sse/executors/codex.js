@@ -44,6 +44,8 @@ function isCodexResponsesLiteModel(model) {
 // Codex rejects reasoning state it cannot decrypt (e.g. issued to another account or session).
 const CODEX_INVALID_ENCRYPTED_CONTENT_CODE = "invalid_encrypted_content";
 const ENCRYPTED_REASONING_FIELDS = ["encrypted_content", "reasoning_encrypted_content"];
+const CODEX_ERROR_PEEK_BYTES = 16 * 1024;
+const CODEX_ERROR_PEEK_TIMEOUT_MS = 2000;
 
 function isReasoningStateItem(item) {
   return !!item && typeof item === "object" && !Array.isArray(item)
@@ -66,14 +68,33 @@ function stripReasoningState(body) {
   return body;
 }
 
-// Reads a clone of a 400 body so the original response stays untouched for the caller.
+// Reads a bounded prefix of a cloned 400 body; the original response stays untouched for the caller.
 async function isInvalidEncryptedContent(response) {
   if (response?.status !== HTTP_STATUS.BAD_REQUEST || !response.body) return false;
+  let reader;
+  let timer;
   try {
-    const parsed = JSON.parse(await response.clone().text());
-    return parsed?.error?.code === CODEX_INVALID_ENCRYPTED_CONTENT_CODE;
+    reader = response.clone().body.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    let bytes = 0;
+    const deadline = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(null), CODEX_ERROR_PEEK_TIMEOUT_MS);
+    });
+    while (true) {
+      const chunk = await Promise.race([reader.read(), deadline]);
+      if (!chunk) return false;
+      if (chunk.done) break;
+      bytes += chunk.value.byteLength;
+      if (bytes > CODEX_ERROR_PEEK_BYTES) return false;
+      text += decoder.decode(chunk.value, { stream: true });
+    }
+    return JSON.parse(text + decoder.decode())?.error?.code === CODEX_INVALID_ENCRYPTED_CONTENT_CODE;
   } catch {
     return false;
+  } finally {
+    clearTimeout(timer);
+    reader?.cancel().catch(() => {});
   }
 }
 
@@ -413,22 +434,24 @@ export class CodexExecutor extends BaseExecutor {
     const accountCount = args.credentials?.availableAccountCount;
     const singleAccount = accountCount != null && Number(accountCount) <= 1;
     let attempt = 0;
-    // transformRequest mutates the body, so keep an untouched copy for a one-time recovery
-    // when Codex cannot decrypt replayed reasoning state (HTTP 400 invalid_encrypted_content).
-    let reasoningRecoveryBody = null;
-    if (hasReasoningState(args.body)) {
-      try { reasoningRecoveryBody = structuredClone(args.body); } catch { /* fail-open: no recovery */ }
-    }
+    // One-time recovery when Codex cannot decrypt replayed reasoning state
+    // (HTTP 400 invalid_encrypted_content): re-send the exact prepared request (same URL,
+    // headers, account, proxy) with prior reasoning state removed.
+    let reasoningRecoveryUsed = false;
     while (true) {
       const result = await super.execute(args);
-      if (reasoningRecoveryBody && await isInvalidEncryptedContent(result.response)) {
-        const sanitizedBody = stripReasoningState(reasoningRecoveryBody);
-        reasoningRecoveryBody = null;
-        args.log?.warn?.("RETRY", "CODEX | invalid_encrypted_content → retry once without prior reasoning state");
-        dbg("CODEX", "invalid_encrypted_content → retry once without prior reasoning state");
-        await result.response.body?.cancel().catch(() => {});
-        args = { ...args, body: sanitizedBody };
-        continue;
+      if (!reasoningRecoveryUsed && hasReasoningState(result.transformedBody)
+        && await isInvalidEncryptedContent(result.response)) {
+        reasoningRecoveryUsed = true;
+        let transformedBody = null;
+        try { transformedBody = stripReasoningState(structuredClone(result.transformedBody)); } catch { /* fail-open */ }
+        if (transformedBody) {
+          args.log?.warn?.("RETRY", "CODEX | invalid_encrypted_content → retry once without prior reasoning state");
+          dbg("CODEX", "invalid_encrypted_content → retry once without prior reasoning state");
+          await result.response.body?.cancel().catch(() => {});
+          args = { ...args, replayRequest: { url: result.url, headers: result.headers, transformedBody } };
+          continue;
+        }
       }
       const peek = await this._peekSseTransientError(result.response, args.clientRequestedStreaming === false);
       if (peek.timeoutError) {

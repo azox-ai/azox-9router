@@ -26,6 +26,7 @@ describe("Codex invalid_encrypted_content recovery on the wire", () => {
       model: "gpt-5.6-terra",
       body: {
         model: "gpt-5.6-terra",
+        _compact: true,
         input: [
           { type: "message", role: "user", content: [{ type: "input_text", text: "first" }] },
           { type: "reasoning", id: "rs_1", summary: [], encrypted_content: SYNTHETIC_BLOB },

@@ -47,8 +47,9 @@ function mockUpstream(...responses) {
   const spy = vi.spyOn(BaseExecutor.prototype, "execute");
   for (const response of responses) {
     spy.mockImplementationOnce(async (args) => {
-      seenBodies.push(JSON.parse(JSON.stringify(args.body)));
-      return { response };
+      const transformedBody = args.replayRequest?.transformedBody ?? args.body;
+      seenBodies.push(JSON.parse(JSON.stringify(transformedBody)));
+      return { response, url: "https://codex.test/responses", headers: {}, transformedBody };
     });
   }
   return { spy, seenBodies };
@@ -108,6 +109,40 @@ describe("Codex invalid_encrypted_content recovery", () => {
     expect(spy).toHaveBeenCalledTimes(2);
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({ error: { code: "invalid_encrypted_content" } });
+  });
+
+  it("does not retry when the error body exceeds the inspection limit", async () => {
+    const executor = new CodexExecutor();
+    const oversized = new Response(JSON.stringify({
+      error: { code: "invalid_encrypted_content", message: "x".repeat(17 * 1024) },
+    }), { status: 400, headers: { "Content-Type": "application/json" } });
+    const { spy } = mockUpstream(oversized);
+
+    const { response } = await executor.execute({ body: bodyWithReasoning(), stream: true, credentials: {} });
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({ error: { code: "invalid_encrypted_content" } });
+  });
+
+  it("does not retry when the error body stalls", async () => {
+    vi.useFakeTimers();
+    try {
+      const executor = new CodexExecutor();
+      const stalled = new Response(new ReadableStream({ start() {} }), {
+        status: 400, headers: { "Content-Type": "application/json" },
+      });
+      const { spy } = mockUpstream(stalled);
+
+      const pending = executor.execute({ body: bodyWithReasoning(), stream: true, credentials: {} });
+      await vi.advanceTimersByTimeAsync(2000);
+      const { response } = await pending;
+
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(response).toBe(stalled);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("does not retry when the request carries no reasoning state to drop", async () => {

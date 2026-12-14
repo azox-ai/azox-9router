@@ -97,8 +97,10 @@ export class BaseExecutor {
     return { status: response.status, message: bodyText || `HTTP ${response.status}` };
   }
 
-  async execute({ model, body, stream, credentials, signal, log, proxyOptions = null, providerOverrides = null, directFetch = null }) {
-    const fallbackCount = this.getFallbackCount();
+  async execute({ model, body, stream, credentials, signal, log, proxyOptions = null, providerOverrides = null, directFetch = null, replayRequest = null }) {
+    // replayRequest ({ url, headers, transformedBody }) re-sends an already prepared request
+    // to the exact URL that answered it, skipping URL fallback and request transformation.
+    const fallbackCount = replayRequest ? 1 : this.getFallbackCount();
     let lastError = null;
     let lastStatus = 0;
     const retryAttemptsByUrl = {};
@@ -126,11 +128,15 @@ export class BaseExecutor {
     };
 
     for (let urlIndex = 0; urlIndex < fallbackCount; urlIndex++) {
-      const url = this.buildUrl(model, stream, urlIndex, credentials);
-      const transformedBody = this.transformRequest(model, body, stream, credentials);
-      const headers = this.buildHeaders(credentials, stream, url, model, transformedBody);
+      const url = replayRequest ? replayRequest.url : this.buildUrl(model, stream, urlIndex, credentials);
+      const transformedBody = replayRequest
+        ? replayRequest.transformedBody
+        : this.transformRequest(model, body, stream, credentials);
+      const headers = replayRequest
+        ? { ...replayRequest.headers }
+        : this.buildHeaders(credentials, stream, url, model, transformedBody);
       // User per-provider override wins over registry headers (blocked names filtered at the API)
-      if (providerOverrides?.headers) Object.assign(headers, providerOverrides.headers);
+      if (!replayRequest && providerOverrides?.headers) Object.assign(headers, providerOverrides.headers);
 
       if (!retryAttemptsByUrl[urlIndex]) retryAttemptsByUrl[urlIndex] = 0;
 
