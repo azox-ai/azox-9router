@@ -1,7 +1,7 @@
 import { translateResponse, initState } from "../translator/index.js";
 import { FORMATS } from "../translator/formats.js";
 import { PROVIDERS } from "../config/providers.js";
-import { trackPendingRequest, appendRequestLog } from "@/lib/usageDb.js";
+import { appendRequestLog } from "@/lib/usageDb.js";
 import { extractUsage, mergeUsage, hasValidUsage, estimateUsage, logUsage, filterUsageForFormat, COLORS } from "./usageTracking.js";
 import { liftReasoningAliases } from "../translator/concerns/reasoning.js";
 import { restoreToolNames } from "./opencodeFingerprint.js";
@@ -22,7 +22,7 @@ export function createSSEStream(options = {}) {
     mode = TRANSLATE, targetFormat, sourceFormat, provider = null,
     reqLogger = null, toolNameMap = null, customToolNames = null,
     model = null, connectionId = null, body = null,
-    onStreamComplete = null, apiKey = null, credentials = null,
+    onStreamComplete = null, onTerminal = null, apiKey = null, credentials = null,
     terminalState = createStreamTerminalState(sourceFormat || PROVIDERS[provider]?.format || FORMATS.OPENAI)
   } = options;
   const providerFormat = targetFormat || PROVIDERS[provider]?.format || FORMATS.OPENAI;
@@ -68,14 +68,13 @@ export function createSSEStream(options = {}) {
       emitted++;
     }
   }
-  function finalize(pendingAlreadyReleased = false) {
+  function finalize() {
     if (completionFlushTimer) { clearTimeout(completionFlushTimer); completionFlushTimer = null; }
     if (finished) return;
     finished = true;
-    // The stream controller's onDisconnect/onError may already have released
-    // this request's pending slot; a second decrement would steal another
-    // concurrent request's slot on the same model/account.
-    if (!pendingAlreadyReleased) trackPendingRequest(model, provider, connectionId, false);
+    // Releases this request's own pending handle; releasing it twice is a no-op,
+    // so it cannot steal a concurrent request's slot on the same model/account.
+    onTerminal?.();
     let finalUsage = state?.usage || usage;
     const contentLength = accumulatedContent.length + accumulatedThinking.length;
     if (!hasValidUsage(finalUsage) && contentLength > 0) {
@@ -372,24 +371,23 @@ export function createSSEStream(options = {}) {
   stream.terminalState = terminalState;
   // A client cancel or an upstream reset/stall errors the pipe, so flush() never
   // runs. Close usage/detail accounting exactly once without writing downstream.
-  stream.finalizeTerminated = (pendingAlreadyReleased = false) => {
+  stream.finalizeTerminated = () => {
     if (!terminalState.terminal) terminalState.finish("failed");
-    finalize(pendingAlreadyReleased);
+    finalize();
   };
-  stream.finalizeCancelled = stream.finalizeTerminated;
   stream.isFinalized = () => finished;
   return stream;
 }
 
-export function createSSETransformStreamWithLogger(targetFormat, sourceFormat, provider = null, reqLogger = null, toolNameMap = null, model = null, connectionId = null, body = null, onStreamComplete = null, apiKey = null, customToolNames = null, credentials = null, terminalState = null) {
-  return createSSEStream({ mode: TRANSLATE, targetFormat, sourceFormat, provider, reqLogger, toolNameMap, model, connectionId, body, onStreamComplete, apiKey, customToolNames, credentials, ...(terminalState ? { terminalState } : {}) });
+export function createSSETransformStreamWithLogger(targetFormat, sourceFormat, provider = null, reqLogger = null, toolNameMap = null, model = null, connectionId = null, body = null, onStreamComplete = null, apiKey = null, customToolNames = null, credentials = null, terminalState = null, onTerminal = null) {
+  return createSSEStream({ mode: TRANSLATE, targetFormat, sourceFormat, provider, reqLogger, toolNameMap, model, connectionId, body, onStreamComplete, onTerminal, apiKey, customToolNames, credentials, ...(terminalState ? { terminalState } : {}) });
 }
 
-export function createPassthroughStreamWithLogger(provider = null, reqLogger = null, model = null, connectionId = null, body = null, onStreamComplete = null, apiKey = null, toolNameMap = null, format = null, terminalState = null) {
+export function createPassthroughStreamWithLogger(provider = null, reqLogger = null, model = null, connectionId = null, body = null, onStreamComplete = null, apiKey = null, toolNameMap = null, format = null, terminalState = null, onTerminal = null) {
   if (typeof toolNameMap === "string") {
     terminalState = format;
     format = toolNameMap;
     toolNameMap = null;
   }
-  return createSSEStream({ mode: "passthrough", provider, reqLogger, toolNameMap, model, connectionId, body, onStreamComplete, apiKey, targetFormat: format || PROVIDERS[provider]?.format || FORMATS.OPENAI, sourceFormat: format || PROVIDERS[provider]?.format || FORMATS.OPENAI, ...(terminalState ? { terminalState } : {}) });
+  return createSSEStream({ mode: "passthrough", provider, reqLogger, toolNameMap, model, connectionId, body, onStreamComplete, onTerminal, apiKey, targetFormat: format || PROVIDERS[provider]?.format || FORMATS.OPENAI, sourceFormat: format || PROVIDERS[provider]?.format || FORMATS.OPENAI, ...(terminalState ? { terminalState } : {}) });
 }

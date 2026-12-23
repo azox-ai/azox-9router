@@ -4,7 +4,7 @@ import { createSSEStream, createSSETransformStreamWithLogger } from "../../open-
 import { createStreamController, pipeWithDisconnect } from "../../open-sse/utils/streamHandler.js";
 import { buildStreamErrorBytes } from "../../open-sse/utils/streamHelpers.js";
 import { FORMATS } from "../../open-sse/translator/formats.js";
-import { trackPendingRequest, appendRequestLog } from "@/lib/usageDb.js";
+import { appendRequestLog } from "@/lib/usageDb.js";
 
 // Keep persistence outside this in-memory protocol test; real transform, wrapper and formatter remain active.
 vi.mock("@/lib/usageDb.js", () => ({ trackPendingRequest: vi.fn(), appendRequestLog: vi.fn(async () => {}) }));
@@ -20,14 +20,15 @@ const parse = (text) => text.split("\n").filter((l) => l.startsWith("data: ") &&
 const argsDeltas = (events) => events.filter((e) => e.delta?.type === "input_json_delta");
 function setup(text, wrapped = true, options = {}) {
   const settled = vi.fn();
-  const transform = createSSEStream({ targetFormat: FORMATS.OPENAI, sourceFormat: FORMATS.CLAUDE, provider: "openai", model: "fixture", onStreamComplete: settled, ...options });
+  const released = vi.fn();
+  const transform = createSSEStream({ targetFormat: FORMATS.OPENAI, sourceFormat: FORMATS.CLAUDE, provider: "openai", model: "fixture", onStreamComplete: settled, onTerminal: released, ...options });
   const source = new ReadableStream({ start(c) { for (let i = 0; i < text.length; i += 13) c.enqueue(encoder.encode(text.slice(i, i + 13))); c.close(); } });
   const control = createStreamController({ log: { line: vi.fn(), errorLine: vi.fn() } });
   const error = vi.spyOn(control, "handleError");
   const complete = vi.spyOn(control, "handleComplete");
   const terminal = vi.fn((message) => buildStreamErrorBytes(504, message, FORMATS.CLAUDE));
   const output = wrapped ? pipeWithDisconnect(new Response(source), transform, control, terminal, 1000) : source.pipeThrough(transform);
-  return { output, transform, settled, control, error, complete, terminal };
+  return { output, transform, settled, released, control, error, complete, terminal };
 }
 async function collect(output) {
   const reader = output.getReader();
@@ -61,8 +62,7 @@ describe("OpenAI upstream to Claude semantic EOF", () => {
       s.transform.finalizeTerminated();
       expect(s.settled).toHaveBeenCalledTimes(1);
       expect(s.settled.mock.calls[0][3]).toBe("failed");
-      expect(trackPendingRequest).toHaveBeenCalledWith("fixture", "openai", null, false);
-      expect(trackPendingRequest.mock.calls.filter((call) => call[3] === false)).toHaveLength(1);
+      expect(s.released).toHaveBeenCalledTimes(1);
       // Content-bearing failures may log estimated usage instead of a null-token row.
       for (const [entry] of appendRequestLog.mock.calls) expect(entry.status).not.toBe("200 OK");
     });

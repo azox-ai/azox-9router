@@ -6,7 +6,8 @@ vi.mock("../../open-sse/utils/proxyFetch.js", async (importOriginal) => ({
   ...(await importOriginal()), proxyAwareFetch: upstreamFetch,
 }));
 
-const SYNTHETIC_BLOB = "synthetic-opaque-reasoning-state";
+// Native Codex envelope shape (version byte, timestamp, IV, one cipher block, tag); synthetic bytes only.
+const SYNTHETIC_BLOB = Buffer.concat([Buffer.from([0x80, 0, 0, 0]), Buffer.alloc(69, 7)]).toString("base64url");
 
 afterEach(() => upstreamFetch.mockReset());
 
@@ -44,6 +45,7 @@ describe("Codex invalid_encrypted_content recovery on the wire", () => {
     expect(response.status).toBe(200);
     expect(upstreamFetch).toHaveBeenCalledTimes(2);
     const [[url1, init1, proxy1], [url2, init2, proxy2]] = upstreamFetch.mock.calls;
+    expect(url1).toMatch(/\/responses\/compact$/);
     expect(url2).toBe(url1);
     expect(proxy2).toEqual(proxy1);
     expect(proxy2).toMatchObject(proxyOptions);
@@ -58,5 +60,47 @@ describe("Codex invalid_encrypted_content recovery on the wire", () => {
     expect(retry.prompt_cache_key).toBe(first.prompt_cache_key);
     expect(retry.include).toEqual(["reasoning.encrypted_content"]);
     expect(retry.store).toBe(false);
+  });
+
+  it("picks the compact URL from the current request, not the previous one", async () => {
+    upstreamFetch.mockImplementation(async () => new Response("event: response.completed\ndata: {\"type\":\"response.completed\"}\n\n", {
+      status: 200, headers: { "Content-Type": "text/event-stream" },
+    }));
+    const executor = new CodexExecutor();
+    const send = (extra) => executor.execute({
+      model: "gpt-5.6-terra", stream: true, credentials: { accessToken: "synthetic", connectionId: "conn-synthetic" },
+      body: { model: "gpt-5.6-terra", input: [{ type: "message", role: "user", content: [{ type: "input_text", text: "hi" }] }], ...extra },
+    });
+    await send({ _compact: true });
+    await send({});
+    await send({ _compact: true });
+    expect(upstreamFetch.mock.calls.map(([url]) => url.endsWith("/compact"))).toEqual([true, false, true]);
+    expect(upstreamFetch.mock.calls.some(([, init]) => init.body.includes("_compact"))).toBe(false);
+  });
+
+  it("keeps the compact URL on a base-level retry while another request runs", async () => {
+    vi.useFakeTimers();
+    try {
+      const ok = () => new Response("event: response.completed\ndata: {\"type\":\"response.completed\"}\n\n", {
+        status: 200, headers: { "Content-Type": "text/event-stream" },
+      });
+      upstreamFetch.mockImplementation(async () => ok());
+      upstreamFetch.mockImplementationOnce(async () => new Response("{}", { status: 503 }));
+      const executor = new CodexExecutor();
+      const send = (text, extra) => executor.execute({
+        model: "gpt-5.6-terra", stream: true, credentials: { accessToken: "synthetic", connectionId: "conn-synthetic" },
+        body: { model: "gpt-5.6-terra", input: [{ type: "message", role: "user", content: [{ type: "input_text", text }] }], ...extra },
+      });
+      const compact = send("compact-request", { _compact: true });
+      await vi.advanceTimersByTimeAsync(0);
+      await send("plain-request", {});
+      await vi.advanceTimersByTimeAsync(60_000);
+      await compact;
+      const urls = (text) => upstreamFetch.mock.calls.filter(([, init]) => init.body.includes(text)).map(([url]) => url.endsWith("/compact"));
+      expect(urls("compact-request")).toEqual([true, true]);
+      expect(urls("plain-request")).toEqual([false]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

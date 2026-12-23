@@ -66,6 +66,28 @@ describe("request-path refresh for Portal-managed rows", () => {
     expect(result.accessToken).toBe("router-minted");
   });
 
+  it("catalog discovery does not refresh a Portal row after a 401", async () => {
+    const { discoverConnectionModels } = await import("../../src/lib/modelCatalog/discovery.js");
+    const upstream = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 401 }));
+    try {
+      const row = {
+        id: "row", provider: "claude", authType: "oauth", accessToken: "old-access",
+        refreshToken: "stale-router-copy", expiresAt: expired,
+      };
+      const portal = { ...row, providerSpecificData: { portalExternalId: "portal-1", portalTokenVersion: 4 } };
+      expect((await discoverConnectionModels(portal)).status).toBe(401);
+      expect(upstream).toHaveBeenCalledTimes(1);
+      expect(mocks.refresh).not.toHaveBeenCalled();
+      expect(mocks.update).not.toHaveBeenCalled();
+      // The same row without Portal ownership does refresh, so the guard above is what stops it.
+      await discoverConnectionModels(row);
+      expect(mocks.refresh).toHaveBeenCalledTimes(1);
+      expect(upstream).toHaveBeenCalledTimes(3);
+    } finally {
+      upstream.mockRestore();
+    }
+  });
+
   it("usage route forced refresh leaves a Portal row untouched", async () => {
     const portal = {
       id: "portal-row", provider: "codex", authType: "oauth", accessToken: "portal-access",

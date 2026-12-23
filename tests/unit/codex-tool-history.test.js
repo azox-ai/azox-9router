@@ -47,7 +47,9 @@ describe("Codex final wire tool history", () => {
   });
 
   it("leaves non-client tool items, reasoning and text-only input alone", () => {
-    const input = [{ type: "reasoning", encrypted_content: "fixture" }, { type: "web_search_call", id: "ws_test" }, user];
+    // Native Codex envelope shape; the reasoning store drops anything else before the wire.
+    const encrypted_content = Buffer.concat([Buffer.from([0x80, 0, 0, 0]), Buffer.alloc(69, 7)]).toString("base64url");
+    const input = [{ type: "reasoning", summary: [], encrypted_content }, { type: "web_search_call", id: "ws_test" }, user];
     expect(transform({ input }).input).toEqual(input);
     expect(transform({ input: "plain text" }).input).toHaveLength(1);
   });

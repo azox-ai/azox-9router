@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BaseExecutor } from "../../open-sse/executors/base.js";
 import { CodexExecutor } from "../../open-sse/executors/codex.js";
 
-const SYNTHETIC_BLOB = "synthetic-opaque-reasoning-state";
+// Native Codex envelope shape (version byte, timestamp, IV, one cipher block, tag); synthetic bytes only.
+const SYNTHETIC_BLOB = Buffer.concat([Buffer.from([0x80, 0, 0, 0]), Buffer.alloc(69, 7)]).toString("base64url");
 
 function invalidEncryptedResponse() {
   return new Response(JSON.stringify({
@@ -46,8 +47,8 @@ function mockUpstream(...responses) {
   const seenBodies = [];
   const spy = vi.spyOn(BaseExecutor.prototype, "execute");
   for (const response of responses) {
-    spy.mockImplementationOnce(async (args) => {
-      const transformedBody = args.replayRequest?.transformedBody ?? args.body;
+    spy.mockImplementationOnce(async function (args) {
+      const transformedBody = this.transformRequest(args.model, args.body, args.stream, args.credentials);
       seenBodies.push(JSON.parse(JSON.stringify(transformedBody)));
       return { response, url: "https://codex.test/responses", headers: {}, transformedBody };
     });
@@ -76,7 +77,8 @@ describe("Codex invalid_encrypted_content recovery", () => {
     ]);
     expect(retried.input[1].call_id).toBe("call_1");
     expect(retried.input[2].call_id).toBe("call_1");
-    expect(retried.reasoning).toEqual({ effort: "high" });
+    expect(retried.reasoning).toEqual(seenBodies[0].reasoning);
+    expect(retried.reasoning.effort).toBe("high");
   });
 
   it("does not retry a healthy first response", async () => {

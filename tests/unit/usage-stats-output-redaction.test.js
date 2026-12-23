@@ -142,6 +142,9 @@ describe("usage statistics public output", () => {
     const decoder = new TextDecoder();
     const frames = [];
     try {
+      const activity = decoder.decode((await reader.read()).value);
+      expect(activity.startsWith("event: activity\ndata: ")).toBe(true);
+      assertNoRawKeys(activity);
       frames.push(decoder.decode((await reader.read()).value));
       // Await the stream's async start completion before emitting events.
       await new Promise((resolve) => setTimeout(resolve, 0));

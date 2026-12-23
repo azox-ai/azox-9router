@@ -28,7 +28,7 @@ test("notice lists every traced closure package and Dockerfile copy with lock ve
   const { packages } = collectNoticeInputs(root);
   const expected = new Set([...closure.closure.packages.map(item => item.path), ...DOCKERFILE_COPIES.map(item => item.path)]);
 
-  assert.equal(closure.closure.package_count, 59);
+  assert.equal(closure.closure.package_count, 60);
   assert.deepEqual(packages.map(item => item.path).sort(), [...expected].sort());
   for (const path of expected) {
     const { version, license } = lock[path];
