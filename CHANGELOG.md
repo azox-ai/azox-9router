@@ -4,6 +4,7 @@
 - Not included: the `v0.6.1-azox.3` trace log and the `v0.6.1-azox.4` Responses changes.
 - AZOX: Codex picks the `/responses/compact` URL from the current request. Before, a request could follow the compact flag of the previous one on the shared executor.
 - DB schema version 4 covers the AZOX `combos.sortOrder` column plus the upstream `thinkingCache` table; the pre-schema backup is taken automatically on boot.
+- Deployed to zbs0 dev `llm-gateway-9router` as `llm-gateway/9router:0.6.5-azox.1-029e6f73` after snapshot and migration rehearsal; production excluded. No live model request seen yet. Evidence in `release_upgrade_v065.dev_deployment`.
 
 # v0.6.1-azox.2 (2026-12-14)
 

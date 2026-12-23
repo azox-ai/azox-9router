@@ -693,10 +693,10 @@
     "version": "0.6.1-azox.2",
     "fork_parent": "85c00bc3",
     "problem": "Codex (store=false) rejects replayed reasoning state it cannot decrypt with HTTP 400 error.code invalid_encrypted_content; the client keeps replaying the same state, so every later turn of that conversation fails.",
-    "behavior": "CodexExecutor.execute inspects a bounded (16 KiB, 2 s) clone of an HTTP 400 body. When error.code is invalid_encrypted_content and the prepared request carried reasoning state, it re-sends that exact prepared request once (same URL, headers, account, proxy, prompt_cache_key) via BaseExecutor.execute replayRequest, with every type=reasoning item removed and encrypted_content/reasoning_encrypted_content stripped from other items; input order, tool call/output pairs, reasoning settings and include are preserved. Any other status or code, an oversized or stalled error body, a request without reasoning state, or a second rejection is returned unchanged. Ciphertext is not logged.",
-    "upstream_reference": "Mirrors sanitizeResponsesItems in upstream open-sse/executors/opencode*.js (drop whole reasoning items, strip ciphertext). Upstream v0.6.2 (467e8ed7) has no Codex handling for this error; this recovery is reactive, so healthy reasoning continuity is kept on the first attempt.",
+    "behavior": "Since 0.6.5-azox.1 this is the upstream v0.6.5 recovery plus the AZOX deltas in v0_6_5_update. CodexExecutor.execute detects the rejection in an HTTP 400 body (error.code invalid_encrypted_content, or a matching encrypted-content message) or in the SSE prefix. If the prepared input carried reasoning items with encrypted_content, it records them as rejected and runs the request once more on the same account with stored reasoning replay and client reasoning history turned off. An oversized or stalled 400 body is returned unchanged. A second rejection, or a rejection with no reasoning state to drop, returns HTTP 400 invalid_encrypted_content.",
+    "upstream_reference": "Upstream v0.6.5 (e6214d74): open-sse/executors/codex.js and open-sse/services/codexThinkingStore.js. The 0.6.1-azox.2 version was a local port of sanitizeResponsesItems from open-sse/executors/opencode*.js.",
     "tests": "tests/unit/codex-invalid-encrypted-content.test.js, tests/unit/codex-invalid-encrypted-content-wire.test.js",
-    "base_executor_hook": "BaseExecutor.execute accepts optional replayRequest {url, headers, transformedBody}: one URL attempt, no transformRequest/buildHeaders/provider header override. Unused by other executors.",
+    "base_executor_hook": "Removed in 0.6.5-azox.1. The replayRequest option of BaseExecutor.execute is gone and open-sse/executors/base.js equals upstream v0.6.5.",
     "status": "released",
     "pull_request": "https://github.com/azox-ai/azox-9router/pull/35",
     "release_tag": "v0.6.1-azox.2",
@@ -747,6 +747,20 @@
     ],
     "accepted_divergences": "Only the three A3 assistant-prefill failures fail here and pass on plain v0.6.5; no test skipped or deleted",
     "evidence": "full suite with isolated HOME/DATA_DIR, env -i, CI=1, maxWorkers=8: upstream v0.6.5 5598 total/69 failed, 0.6.1-azox.2 5953 total/47 failed, candidate 6230 total/59 failed. Every candidate failure also fails in at least one baseline: 36 in both, 20 on plain v0.6.5 (17 of them pass on 0.6.1-azox.2: upstream provider catalogs, source-text checks and a Gemini snapshot), 3 on 0.6.1-azox.2 (A3). Collection failures identical (embeddings.cloud, nvidia-params); node tests 50/50; third-party notices --check OK; npm run build exit 0; ESLint 148 errors on both plain v0.6.5 and candidate, none candidate-only by file and rule.",
-    "scope_note": "Source upgrade for zbs0 dev only; production excluded. No new provider is enabled. Manager self-review, independent_review: false."
+    "scope_note": "Source upgrade for zbs0 dev only; production excluded. No new provider is enabled. Manager self-review, independent_review: false.",
+    "dev_deployment": {
+      "target": "zbs0 dev llm-gateway-9router (compose project llm-gateway, service ninerouter)",
+      "image": "llm-gateway/9router:0.6.5-azox.1-029e6f73",
+      "image_id": "sha256:00cdb2a0675a94aef84c047305001e3b6bf210d80b9b4edc954cb130ab7411cc",
+      "source_commit": "029e6f73d88b02312a8de82a0ca27d0d834c4c60",
+      "previous_image": "llm-gateway/9router:0.6.1-azox.2-6a295bc9",
+      "cutover_at": "2026-12-23T11:01:29Z",
+      "approval": "Principal chat approval in Yolo: 'Duyệt, hãy upgrade 9router cho zbs0 trước', keeping the AZOX customizations and the behaviour live on zbs0.",
+      "pre_deploy": "Database snapshot plus tar of other data kept on host in a restricted predeploy bundle. Rehearsal on an offline copy ran the candidate, the previous image on the migrated data, then the candidate again: health 200, /v1/models 200 and integrity ok each time.",
+      "result": "Auto-rollback cutover RESULT=SUCCESS; schema 3 to 4; integrity ok; table counts apiKeys 1, combos 11, providerConnections 5, settings 1, _meta 4 unchanged; 5 sibling containers unchanged; health 200 in 18 of 18 checks over 3 minutes with RestartCount 0.",
+      "rollback": "Recreate ninerouter with the compose files recorded in the restricted predeploy bundle (rollback-compose-files.json); previous image retained on host. The previous image was rehearsed on schema 4 data.",
+      "limits": "No model request had reached the new version when this was written (0 router_attempt events; last usage row 2026-12-21T15:02Z). Tool calls, streaming and failover through LiteLLM are not verified live. Dev only; production excluded. Manager self-review, independent_review: false.",
+      "tag_note": "Commits after the source commit change documentation only."
+    }
   }
 }
