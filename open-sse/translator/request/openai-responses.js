@@ -93,6 +93,7 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials)
         })
         : item.content;
       const msg = { role: item.role, content };
+      if (item.role === ROLE.TOOL && item.tool_call_id) msg.tool_call_id = item.tool_call_id;
       // Attach buffered reasoning to assistant turn (required by xiaomi-mimo + store=false continuity)
       if (item.role === ROLE.ASSISTANT) attachPendingReasoning(msg);
       else {
@@ -230,6 +231,13 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials)
       .filter(Boolean);
   }
   if (customToolNames.size > 0) result._customToolNames = [...customToolNames];
+
+  // Responses pins a function as { type: "function", name }; Chat requires
+  // { type: "function", function: { name } } and strict upstreams answer 400.
+  const choice = result.tool_choice;
+  if (choice?.type === OPENAI_BLOCK.FUNCTION && !choice.function && choice.name) {
+    result.tool_choice = { type: OPENAI_BLOCK.FUNCTION, function: { name: choice.name } };
+  }
 
   // Cleanup Responses API specific fields
   // Map Responses-only max_output_tokens to Chat max_tokens (avoid leaking unknown field upstream)

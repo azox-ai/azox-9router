@@ -170,6 +170,13 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     stream = false;
   }
 
+  // The Responses API is non-streaming when `stream` is omitted. The upstream body
+  // omits it too and gets JSON back, which the streaming handler cannot relay.
+  // Chat upstreams only: the JSON handler does not build a Responses body for the rest.
+  if (sourceFormat === FORMATS.OPENAI_RESPONSES && targetFormat === FORMATS.OPENAI && body.stream === undefined && !clientPrefersSSE && !providerRequiresStreaming) {
+    stream = false;
+  }
+
   const reqLogger = await createRequestLogger(sourceFormat, targetFormat, model);
   if (clientRawRequest) reqLogger.logClientRawRequest(clientRawRequest.endpoint, clientRawRequest.body, clientRawRequest.headers);
   reqLogger.logRawRequest(body);
