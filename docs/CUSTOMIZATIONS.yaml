@@ -715,5 +715,20 @@
       "rollback": "Recreate ninerouter with the compose files recorded in the restricted predeploy bundle (image llm-gateway/9router:0.6.1-azox.1-d06c79e8); no data restore needed.",
       "tag_note": "The release tag commit adds only version bump and documentation on top of the deployed source commit."
     }
+  },
+  "azox_responses_chat_compat": {
+    "base": "v0.6.1-azox.3",
+    "base_sha": "b393ffa90cb5a2731b688435b9b0755cfa892f42",
+    "files": [
+      "open-sse/translator/request/openai-responses.js",
+      "open-sse/handlers/chatCore.js"
+    ],
+    "tests": [
+      "tests/translator/responses-role-tool-id.test.js",
+      "tests/unit/responses-omitted-stream.test.js",
+      "tests/unit/openai-responses-tool-choice.test.js"
+    ],
+    "verification": "Full tests/unit and tests/translator show no new failures against the base. All three failures reproduced on the v0.6.1-azox.3 image and passed on the patched image in an isolated lab with a mock upstream. Not tried against a real provider; not deployed.",
+    "upstream_status": "v0.6.5 fixes the tool_choice case only; drop that part on the next upstream upgrade."
   }
 }

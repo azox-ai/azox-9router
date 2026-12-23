@@ -1,3 +1,11 @@
+# v0.6.1-azox.4 (unreleased)
+
+- AZOX: `/v1/responses` keeps a valid `tool_call_id` on input items sent with `role: "tool"`; strict Chat upstreams no longer reject them with 400.
+- AZOX: a `/v1/responses` request that omits `stream` is answered as non-streaming JSON for OpenAI Chat upstreams, unless the client sends `Accept: text/event-stream` or the provider requires streaming. **Behaviour change:** a client that relied on SSE without asking for it now receives JSON.
+- AZOX: a flat Responses `tool_choice` `{type:"function", name}` is converted to the Chat form `{type:"function", function:{name}}` (upstream `v0.6.5` carries its own fix).
+- Not covered: `stream: null`, non-Chat or forced-stream upstreams without `stream`, empty or missing `tool_call_id`, `custom` / `allowed_tools` tool choices. See [`docs/CUSTOMIZATIONS.yaml`](docs/CUSTOMIZATIONS.yaml) `azox_responses_chat_compat`.
+- Also aligns `cli/package.json`, which `0.6.1-azox.3` left at `0.6.1-azox.2`.
+
 # v0.6.1-azox.2 (2026-12-14)
 
 - AZOX: Codex recovers once from HTTP 400 `invalid_encrypted_content` by retrying on the same account without prior reasoning state (upstream OpenCode sanitize approach); other errors and a second rejection pass through unchanged. See [`docs/CUSTOMIZATIONS.yaml`](docs/CUSTOMIZATIONS.yaml) `azox_codex_invalid_encrypted_content_recovery`.
