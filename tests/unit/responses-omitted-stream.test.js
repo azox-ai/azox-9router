@@ -1,4 +1,4 @@
-// /v1/responses without `stream` must be handled as non-streaming.
+// /v1/responses without `stream`, or with null, must be handled as non-streaming.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { executeMock } = vi.hoisted(() => ({ executeMock: vi.fn() }));
@@ -81,11 +81,23 @@ describe("/v1/responses with omitted stream", { timeout: 20_000 }, () => {
     expect(sentStream()).toBe(false);
   });
 
+  it("treats stream=null as omitted and does not send null upstream", async () => {
+    const result = await run({ stream: null });
+
+    expect(result.error).toBeUndefined();
+    expect(result.response.headers.get("Content-Type")).toContain("application/json");
+    expect((await result.response.json()).object).toBe("response");
+    expect(sentStream()).toBe(false);
+    expect(executeMock.mock.calls[0][0].body).not.toHaveProperty("stream");
+  });
+
   it.each([
     ["stream=true", { stream: true }, true],
     ["stream=false", { stream: false }, false],
     ["omitted stream with Accept text/event-stream", { accept: "text/event-stream" }, true],
     ["chat/completions with omitted stream", { endpoint: "/v1/chat/completions" }, true],
+    ["chat/completions with stream=null", { endpoint: "/v1/chat/completions", stream: null }, true],
+    ["stream=null with Accept text/event-stream", { stream: null, accept: "text/event-stream" }, true],
     ["a forceStream provider with omitted stream", { provider: "openai" }, true],
     ["a Gemini upstream with omitted stream", { provider: "gemini" }, true],
     ["an Ollama upstream with omitted stream", { provider: "ollama" }, true],
