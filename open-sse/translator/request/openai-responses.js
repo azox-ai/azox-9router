@@ -12,14 +12,24 @@ import {
   coerceResponsesArguments,
   coerceResponsesOutput,
 } from "../formats/responsesApi.js";
+import { ensureToolCallIds, fixMissingToolResponses } from "../concerns/toolCall.js";
 import { ROLE, OPENAI_BLOCK, RESPONSES_ITEM } from "../schema/index.js";
 
 const MAX_TOOL_NAME_LEN = 128;
 
+// Chat-style tool_calls on a role-based assistant item, copied so later
+// normalization never touches the client's body. Nameless calls are dropped (#444).
+function copyChatToolCalls(item) {
+  if (item.role !== ROLE.ASSISTANT || !Array.isArray(item.tool_calls)) return [];
+  return item.tool_calls
+    .filter(tc => typeof tc?.function?.name === "string" && tc.function.name.trim() !== "")
+    .map(tc => ({ ...tc, function: { ...tc.function } }));
+}
+
 /**
  * Convert OpenAI Responses API request to OpenAI Chat Completions format
  */
-export function openaiResponsesToOpenAIRequest(model, body, stream, credentials) {
+export function openaiResponsesToOpenAIRequest(model, body, stream, credentials, options = {}) {
   if (!body.input) return body;
 
   const result = { ...body };
@@ -37,6 +47,7 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials)
   let pendingReasoningEncrypted = "";
   const additionalTools = [];
   const customToolNames = new Set();
+  let hasChatToolCalls = false;
 
   const inputItems = normalizeResponsesInput(body.input);
   if (!inputItems) return body;
@@ -93,7 +104,14 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials)
         })
         : item.content;
       const msg = { role: item.role, content };
-      if (item.role === ROLE.TOOL && item.tool_call_id) msg.tool_call_id = item.tool_call_id;
+      // Some clients replay Chat-style history here; keep each call and its result paired.
+      const toolCallId = item.tool_call_id || item.call_id;
+      if (item.role === ROLE.TOOL && toolCallId) msg.tool_call_id = toolCallId;
+      const chatToolCalls = copyChatToolCalls(item);
+      if (chatToolCalls.length > 0) {
+        msg.tool_calls = chatToolCalls;
+        hasChatToolCalls = true;
+      }
       // Attach buffered reasoning to assistant turn (required by xiaomi-mimo + store=false continuity)
       if (item.role === ROLE.ASSISTANT) attachPendingReasoning(msg);
       else {
@@ -174,6 +192,13 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials)
     }
   }
 
+  // translateRequest repairs body.messages before translation, which misses calls
+  // that arrive in body.input; give the ones kept above the same treatment.
+  if (hasChatToolCalls) {
+    ensureToolCallIds(result);
+    if (options.repairMissingToolResponses !== false) fixMissingToolResponses(result);
+  }
+
   // Convert tools format.
   // Responses API supports "hosted" tools (e.g. { type: "request_user_input" }) that carry no
   // explicit `name` field and cannot be represented as Chat Completions function declarations.
@@ -232,10 +257,11 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials)
   }
   if (customToolNames.size > 0) result._customToolNames = [...customToolNames];
 
-  // Responses pins a function as { type: "function", name }; Chat requires
+  // Responses pins a tool as { type: "function" | "custom", name }; Chat requires
   // { type: "function", function: { name } } and strict upstreams answer 400.
+  // Custom tools are exposed as functions above, so their choice becomes one too.
   const choice = result.tool_choice;
-  if (choice?.type === OPENAI_BLOCK.FUNCTION && !choice.function && choice.name) {
+  if ([OPENAI_BLOCK.FUNCTION, "custom"].includes(choice?.type) && !choice.function && choice.name) {
     result.tool_choice = { type: OPENAI_BLOCK.FUNCTION, function: { name: choice.name } };
   }
 
