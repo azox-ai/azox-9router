@@ -144,6 +144,13 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
   const preTranslateRtkLine = formatRtkLog(preTranslateRtk);
   if (preTranslateRtkLine) console.log(preTranslateRtkLine);
 
+  // OpenAI allows `stream: null` and treats it as omitted. Drop it from a copy so
+  // the rules below see one case and no upstream receives the null.
+  if (sourceFormat === FORMATS.OPENAI_RESPONSES && body.stream === null) {
+    body = { ...body };
+    delete body.stream;
+  }
+
   const clientRequestedStreaming = body.stream === true || sourceFormat === FORMATS.ANTIGRAVITY || sourceFormat === FORMATS.GEMINI || sourceFormat === FORMATS.GEMINI_CLI;
   const providerRequiresStreaming = PROVIDERS[provider]?.forceStream === true;
   let stream = providerRequiresStreaming ? true : (body.stream !== false);
