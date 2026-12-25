@@ -36,6 +36,7 @@ import { prefetchRemoteImages } from "../translator/concerns/prefetch.js";
 import { defaultClaudeToolType, shouldDefaultClaudeToolType } from "../translator/concerns/toolCall.js";
 import { resolveSessionId } from "../utils/sessionManager.js";
 import { InvalidCodexToolHistoryError } from "../translator/concerns/codexToolHistory.js";
+import { repairMissingCallIds } from "../translator/concerns/responsesMissingCallId.js";
 
 /**
  * Core chat handler - shared between SSE and Worker
@@ -151,6 +152,15 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     delete body.stream;
   }
 
+  // Before translation, so every upstream gets the same repaired history.
+  if (sourceFormat === FORMATS.OPENAI_RESPONSES) {
+    const repaired = repairMissingCallIds(body.input);
+    if (repaired.paired + repaired.keptAsText > 0) {
+      body = { ...body, input: repaired.input };
+      log?.warn?.("TOOLHISTORY", `results without call_id: ${repaired.paired} paired, ${repaired.keptAsText} kept as text`);
+    }
+  }
+
   const clientRequestedStreaming = body.stream === true || sourceFormat === FORMATS.ANTIGRAVITY || sourceFormat === FORMATS.GEMINI || sourceFormat === FORMATS.GEMINI_CLI;
   const providerRequiresStreaming = PROVIDERS[provider]?.forceStream === true;
   let stream = providerRequiresStreaming ? true : (body.stream !== false);
@@ -179,8 +189,8 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
 
   // The Responses API is non-streaming when `stream` is omitted. The upstream body
   // omits it too and gets JSON back, which the streaming handler cannot relay.
-  // Chat upstreams only: the JSON handler does not build a Responses body for the rest.
-  if (sourceFormat === FORMATS.OPENAI_RESPONSES && targetFormat === FORMATS.OPENAI && body.stream === undefined && !clientPrefersSSE && !providerRequiresStreaming) {
+  // Chat and Claude upstreams only: the JSON handler does not build a Responses body for the rest.
+  if (sourceFormat === FORMATS.OPENAI_RESPONSES && [FORMATS.OPENAI, FORMATS.CLAUDE].includes(targetFormat) && body.stream === undefined && !clientPrefersSSE && !providerRequiresStreaming) {
     stream = false;
   }
 
