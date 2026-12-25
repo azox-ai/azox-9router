@@ -715,5 +715,45 @@
       "rollback": "Recreate ninerouter with the compose files recorded in the restricted predeploy bundle (image llm-gateway/9router:0.6.1-azox.1-d06c79e8); no data restore needed.",
       "tag_note": "The release tag commit adds only version bump and documentation on top of the deployed source commit."
     }
+  },
+  "azox_responses_chat_compat": {
+    "base": "v0.6.1-azox.2",
+    "base_sha": "6a295bc9",
+    "source": "Cherry-picked from release/v0.6.1-azox.4: 5346d08c, 2c13128d, 6ea0dfbc.",
+    "files": [
+      "open-sse/translator/request/openai-responses.js",
+      "open-sse/translator/index.js",
+      "open-sse/utils/claudeCloaking.js",
+      "open-sse/utils/usageTracking.js",
+      "open-sse/handlers/chatCore.js"
+    ],
+    "tests": [
+      "tests/translator/responses-role-tool-id.test.js",
+      "tests/unit/responses-usage-total-tokens.test.js",
+      "tests/unit/responses-omitted-stream.test.js",
+      "tests/unit/openai-responses-tool-choice.test.js"
+    ]
+  },
+  "azox_responses_claude_omitted_stream": {
+    "files": [
+      "open-sse/handlers/chatCore.js"
+    ],
+    "tests": [
+      "tests/unit/responses-omitted-stream.test.js"
+    ],
+    "behaviour": "/v1/responses without stream (or null) is non-streaming for Claude upstreams too, unless the client sends Accept: text/event-stream.",
+    "limit": "Uses the non-stream path, so FETCH_CONNECT_TIMEOUT_MS (default 60 s) covers the whole Claude generation.",
+    "upstream_status": "Open upstream: decolua/9router issues 4733 and 5366, PR 4753."
+  },
+  "azox_responses_missing_call_id": {
+    "files": [
+      "open-sse/translator/concerns/responsesMissingCallId.js",
+      "open-sse/handlers/chatCore.js"
+    ],
+    "tests": [
+      "tests/unit/responses-missing-call-id.test.js"
+    ],
+    "behaviour": "A tool result without call_id is paired only when one call of its kind is waiting in the same user turn; otherwise its content is kept as a labelled user message. Outputs are never invented and results with an ID are unchanged. Runs before the Codex history guard, which stays in place.",
+    "upstream_status": "Open upstream: decolua/9router issue 3362, PR 3878."
   }
 }

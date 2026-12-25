@@ -1,3 +1,10 @@
+# Unreleased
+
+- AZOX: a `/v1/responses` request that omits `stream` (or sends `null`) is answered as JSON for OpenAI Chat and Claude upstreams, unless the client sends `Accept: text/event-stream` or the provider requires streaming. **Behaviour change:** a client that relied on SSE without asking for it now receives JSON.
+- AZOX: a tool result that reaches `/v1/responses` without a `call_id` is paired when exactly one call is waiting; otherwise its content is kept as labelled text. Previously Claude and Codex answered 400.
+- AZOX: `/v1/responses` keeps Chat-style tool history, converts flat `tool_choice`, and includes `total_tokens` in non-streaming usage (from `release/v0.6.1-azox.4`).
+- See [`docs/CUSTOMIZATIONS.yaml`](docs/CUSTOMIZATIONS.yaml).
+
 # v0.6.1-azox.2 (2026-12-14)
 
 - AZOX: Codex recovers once from HTTP 400 `invalid_encrypted_content` by retrying on the same account without prior reasoning state (upstream OpenCode sanitize approach); other errors and a second rejection pass through unchanged. See [`docs/CUSTOMIZATIONS.yaml`](docs/CUSTOMIZATIONS.yaml) `azox_codex_invalid_encrypted_content_recovery`.
