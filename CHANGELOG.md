@@ -1,11 +1,12 @@
 # v0.6.1-azox.4 (unreleased)
 
 - AZOX: `/v1/responses` accepts Chat-style history in `input`: assistant `tool_calls` are kept, and `role: "tool"` items keep their id from `tool_call_id` or `call_id`. Strict Chat upstreams no longer reject these with 400. A kept call with no result before the next message gets an empty one.
+- AZOX: a `/v1/responses` tool result with no id is paired with the oldest call still waiting in the same turn, as OmniRoute does; one that matches no call is left out. Results that arrive without ids and out of order can be paired with the wrong call.
 - AZOX: a `/v1/responses` request that omits `stream`, or sends `stream: null`, is answered as non-streaming JSON for OpenAI Chat upstreams, unless the client sends `Accept: text/event-stream` or the provider requires streaming. **Behaviour change:** a client that relied on SSE without asking for it now receives JSON.
 - AZOX: a flat Responses `tool_choice` `{type:"function"|"custom", name}` is converted to the Chat form `{type:"function", function:{name}}` (upstream `v0.6.5` carries its own fix).
 - AZOX: for the `anthropic` API key provider, a forced tool on `/v1/responses` becomes `auto` while thinking is on, as in `0.6.1-azox.3`; Anthropic documents the pair as invalid.
 - AZOX: non-streaming `/v1/responses` usage includes `total_tokens`.
-- Not covered: non-Chat or forced-stream upstreams without `stream`, tool results with no id at all, `allowed_tools` tool choices, forced tool with thinking on `/v1/chat/completions`. See [`docs/CUSTOMIZATIONS.yaml`](docs/CUSTOMIZATIONS.yaml) `azox_responses_chat_compat`.
+- Not covered: non-Chat or forced-stream upstreams without `stream`, `allowed_tools` tool choices, forced tool with thinking on `/v1/chat/completions`. See [`docs/CUSTOMIZATIONS.yaml`](docs/CUSTOMIZATIONS.yaml) `azox_responses_chat_compat`.
 - Also aligns `cli/package.json`, which `0.6.1-azox.3` left at `0.6.1-azox.2`.
 
 # v0.6.1-azox.2 (2026-12-14)

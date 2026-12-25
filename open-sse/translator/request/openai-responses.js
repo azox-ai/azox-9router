@@ -12,7 +12,7 @@ import {
   coerceResponsesArguments,
   coerceResponsesOutput,
 } from "../formats/responsesApi.js";
-import { ensureToolCallIds, fixMissingToolResponses } from "../concerns/toolCall.js";
+import { ensureToolCallIds, fixMissingToolResponses, generateToolCallId } from "../concerns/toolCall.js";
 import { ROLE, OPENAI_BLOCK, RESPONSES_ITEM } from "../schema/index.js";
 
 const MAX_TOOL_NAME_LEN = 128;
@@ -24,6 +24,15 @@ function copyChatToolCalls(item) {
   return item.tool_calls
     .filter(tc => typeof tc?.function?.name === "string" && tc.function.name.trim() !== "")
     .map(tc => ({ ...tc, function: { ...tc.function } }));
+}
+
+const hasId = (id) => (typeof id === "string" ? id.trim() !== "" : id != null);
+
+// Id carried by a tool result item, in any of the shapes clients send; undefined for other items.
+function toolResultId(item) {
+  if (item?.type === RESPONSES_ITEM.FUNCTION_CALL_OUTPUT || item?.type === RESPONSES_ITEM.CUSTOM_TOOL_CALL_OUTPUT) return item.call_id;
+  if (item?.role === ROLE.TOOL) return hasId(item.tool_call_id) ? item.tool_call_id : item.call_id;
+  return undefined;
 }
 
 /**
@@ -72,6 +81,18 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials,
     pendingReasoningEncrypted = "";
   };
 
+  // Some clients send a tool result with no id. Pair it with the oldest call still
+  // waiting, skipping calls that another result names; strict upstreams 400 otherwise.
+  const answeredIds = new Set(inputItems.map(toolResultId).filter(hasId));
+  let waitingCallIds = [];
+  const awaitResult = (id) => {
+    if (!answeredIds.has(id)) waitingCallIds.push(id);
+  };
+  const claimResultId = (item) => {
+    const id = toolResultId(item);
+    return hasId(id) ? id : waitingCallIds.shift();
+  };
+
   for (const item of inputItems) {
     // Determine item type - Droid CLI sends role-based items without 'type' field
     // Fallback: if no type but has role property, treat as message
@@ -91,6 +112,12 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials,
         pendingToolResults = [];
       }
 
+      // A new user turn abandons calls that never got a result
+      if (item.role === ROLE.USER) waitingCallIds = [];
+      const toolCallId = item.role === ROLE.TOOL ? claimResultId(item) : undefined;
+      // No id and no waiting call: the result cannot be attributed, so leave it out
+      if (item.role === ROLE.TOOL && !toolCallId) continue;
+
       // Convert content: input_text → text, output_text → text, input_image → image_url
       const content = Array.isArray(item.content)
         ? item.content.map(c => {
@@ -105,10 +132,13 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials,
         : item.content;
       const msg = { role: item.role, content };
       // Some clients replay Chat-style history here; keep each call and its result paired.
-      const toolCallId = item.tool_call_id || item.call_id;
-      if (item.role === ROLE.TOOL && toolCallId) msg.tool_call_id = toolCallId;
+      if (toolCallId) msg.tool_call_id = toolCallId;
       const chatToolCalls = copyChatToolCalls(item);
       if (chatToolCalls.length > 0) {
+        chatToolCalls.forEach((tc, i) => {
+          if (!hasId(tc.id)) tc.id = generateToolCallId(result.messages.length, i, tc.function.name);
+          awaitResult(tc.id);
+        });
         msg.tool_calls = chatToolCalls;
         hasChatToolCalls = true;
       }
@@ -136,8 +166,12 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials,
       const toolInput = itemType === RESPONSES_ITEM.CUSTOM_TOOL_CALL
         ? { input: typeof item.input === "string" ? item.input : JSON.stringify(item.input ?? "") }
         : item.arguments;
+      const callId = hasId(item.call_id)
+        ? item.call_id
+        : generateToolCallId(result.messages.length, currentAssistantMsg.tool_calls.length, item.name);
+      awaitResult(callId);
       currentAssistantMsg.tool_calls.push({
-        id: item.call_id,
+        id: callId,
         type: OPENAI_BLOCK.FUNCTION,
         function: {
           name: item.name,
@@ -158,10 +192,12 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials,
         }
         pendingToolResults = [];
       }
-      // Add tool result immediately
+      // Add tool result immediately, unless it has no id and no call is waiting
+      const resultId = claimResultId(item);
+      if (!resultId) continue;
       result.messages.push({
         role: ROLE.TOOL,
-        tool_call_id: item.call_id,
+        tool_call_id: resultId,
         content: typeof item.output === "string" ? item.output : JSON.stringify(item.output)
       });
     }

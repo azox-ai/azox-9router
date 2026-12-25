@@ -732,7 +732,7 @@
       "tests/unit/responses-omitted-stream.test.js",
       "tests/unit/openai-responses-tool-choice.test.js"
     ],
-    "verification": "Full tests/unit and tests/translator show no new failures against the base. All three failures reproduced on the v0.6.1-azox.3 image and passed on the patched image in an isolated lab with a mock upstream. Not tried against a real provider; not deployed.",
+    "verification": "Full tests/unit and tests/translator show no new failures against the base. All three failures reproduced on the v0.6.1-azox.3 image and passed on the patched image in an isolated lab with a mock upstream. Not tried against a real provider.",
     "upstream_status": "v0.6.5 fixes the tool_choice case only; drop that part on the next upstream upgrade."
   }
 }
