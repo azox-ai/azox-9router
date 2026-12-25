@@ -1,7 +1,7 @@
 # Unreleased
 
 - AZOX: a `/v1/responses` request that omits `stream` (or sends `null`) is answered as JSON for OpenAI Chat and Claude upstreams, unless the client sends `Accept: text/event-stream` or the provider requires streaming. **Behaviour change:** a client that relied on SSE without asking for it now receives JSON.
-- AZOX: a tool result that reaches `/v1/responses` without a `call_id` is paired when exactly one call is waiting; otherwise its content is kept as labelled text. Previously Claude and Codex answered 400.
+- AZOX: a tool result that reaches `/v1/responses` without a `call_id` is paired when exactly one call is waiting; otherwise its content is kept as labelled text. Previously Claude and Codex answered 400. A request that leaves a call without any result, such as two parallel calls whose results both lost their ID, is still rejected.
 - AZOX: `/v1/responses` keeps Chat-style tool history, converts flat `tool_choice`, and includes `total_tokens` in non-streaming usage (from `release/v0.6.1-azox.4`).
 - See [`docs/CUSTOMIZATIONS.yaml`](docs/CUSTOMIZATIONS.yaml).
 

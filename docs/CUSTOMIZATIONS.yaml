@@ -754,6 +754,7 @@
       "tests/unit/responses-missing-call-id.test.js"
     ],
     "behaviour": "A tool result without call_id is paired only when one call of its kind is waiting in the same user turn; otherwise its content is kept as a labelled user message. Outputs are never invented and results with an ID are unchanged. Runs before the Codex history guard, which stays in place.",
+    "limit": "A call left without any result is still rejected: by the local guard for Codex, by the upstream for Claude.",
     "upstream_status": "Open upstream: decolua/9router issue 3362, PR 3878."
   }
 }
