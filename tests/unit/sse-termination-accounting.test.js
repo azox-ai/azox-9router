@@ -1,13 +1,25 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-// Real pending counter semantics (decrement clamps at 0, per model + account),
-// so a double release on a shared model/account is observable.
+// Real pending handle semantics: one slot per request, finish() is idempotent.
+// The counter is shared per model + account, so a leaked or foreign release is observable.
 const pending = vi.hoisted(() => ({ byModel: {}, calls: [] }));
 vi.mock("@/lib/usageDb.js", () => ({
   trackPendingRequest: vi.fn((model, provider, connectionId, started) => {
+    // A handle-based caller must never fall back to the legacy release: it would free another request's slot.
+    if (!started) throw new Error("legacy pending release");
     const key = `${connectionId}|${model} (${provider})`;
-    pending.calls.push(started ? "+" : "-");
-    pending.byModel[key] = Math.max(0, (pending.byModel[key] || 0) + (started ? 1 : -1));
+    pending.calls.push("+");
+    pending.byModel[key] = (pending.byModel[key] || 0) + 1;
+    let done = false;
+    return {
+      touch() {},
+      finish() {
+        if (done) return;
+        done = true;
+        pending.calls.push("-");
+        pending.byModel[key] -= 1;
+      },
+    };
   }),
   appendRequestLog: vi.fn(async () => {}),
 }));
@@ -28,21 +40,23 @@ const created = ev("response.created", { response: { id: "resp_acc", status: "in
 const delta = ev("response.output_text.delta", { delta: "partial text", sequence_number: 2 });
 const completed = ev("response.completed", { response: { id: "resp_acc", status: "completed", usage: { input_tokens: 5, output_tokens: 7 } }, sequence_number: 3 });
 
-// Mirrors chatCore.js: request start increments, controller callbacks release.
+// Mirrors chatCore.js: one handle, released by the controller or the stream terminal, whichever is first.
 function startRequest({ clientFormat = FORMATS.OPENAI_RESPONSES, externalDisconnect = null } = {}) {
-  trackPendingRequest(MODEL, PROVIDER, CONN, true);
+  const handle = trackPendingRequest(MODEL, PROVIDER, CONN, true);
+  const trackDone = () => handle.finish();
   const controller = createStreamController({
     provider: PROVIDER, model: MODEL, log: { errorLine() {}, line() {} },
-    onDisconnect: (reason) => { trackPendingRequest(MODEL, PROVIDER, CONN, false); externalDisconnect?.(reason); },
-    onError: () => trackPendingRequest(MODEL, PROVIDER, CONN, false),
+    onDisconnect: (reason) => externalDisconnect?.(reason),
+    onFinish: trackDone,
+    onActivity: handle.touch,
   });
   const completions = [];
   const onDone = (content, usage, ttft, outcome) => completions.push({ content, usage, outcome });
   // Chat -> Chat is passthrough (waits for a usage trailer / [DONE]); keep the
   // pending key identical by passing the same model/provider/connection.
   const transform = clientFormat === FORMATS.OPENAI
-    ? createPassthroughStreamWithLogger(PROVIDER, null, MODEL, CONN, {}, onDone, null, FORMATS.OPENAI)
-    : createSSETransformStreamWithLogger(FORMATS.OPENAI_RESPONSES, FORMATS.OPENAI_RESPONSES, PROVIDER, null, null, MODEL, CONN, {}, onDone);
+    ? createPassthroughStreamWithLogger(PROVIDER, null, MODEL, CONN, {}, onDone, null, null, FORMATS.OPENAI, null, trackDone)
+    : createSSETransformStreamWithLogger(FORMATS.OPENAI_RESPONSES, FORMATS.OPENAI_RESPONSES, PROVIDER, null, null, MODEL, CONN, {}, onDone, null, null, null, null, trackDone);
   return { controller, transform, completions };
 }
 const chatChunk = (delta, finish = null) => `data: ${JSON.stringify({ id: "chatcmpl-acc", object: "chat.completion.chunk", created: 1, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;

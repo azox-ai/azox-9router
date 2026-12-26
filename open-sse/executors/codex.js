@@ -10,67 +10,32 @@ import { validateCodexToolHistory } from "../translator/concerns/codexToolHistor
 import { fetchImageAsBase64 } from "../translator/concerns/image.js";
 import { getModelUpstreamId, getProviderModels } from "../config/providerModels.js";
 import { getThinkingLevels } from "../providers/thinkingLevels.js";
+import { CODEX_PERSISTENT } from "../providers/registry/codex.js";
 import { DEFAULT_RETRY_CONFIG, HTTP_STATUS, resolveRetryEntry } from "../config/runtimeConfig.js";
 import { dbg } from "../utils/debugLog.js";
 import { resolveSessionId } from "../utils/sessionManager.js";
 import { stripCodexUnsupportedPatterns } from "../utils/codexToolSchema.js";
 import { readResponsesJsonChunk, ResponsesJsonIdleTimeoutError } from "../utils/responsesJsonIdleTimeout.js";
 import { errorResponse } from "../utils/error.js";
+import { RESPONSES_ITEM } from "../translator/schema/index.js";
+import { captureReasoning, prepareReasoningInput, reasoningScope, rejectReasoningInput } from "../services/codexThinkingStore.js";
 
-// SSE error patterns inside 200-OK bodies. Some retry same account first; capacity rotates accounts.
-const CODEX_SSE_RETRY_PATTERNS = ["server_is_overloaded", "service_unavailable_error"];
-const CODEX_SSE_ACCOUNT_FALLBACK_PATTERNS = ["selected model is at capacity", "model_at_capacity"];
-// Handshake events carry no generated output. Holding them keeps the downstream response
-// uncommitted so an overload rejection inside the 200 stream can fail over to another account.
-// Codex sends `response.metadata` (moderation metadata) between response.in_progress and an
-// in-stream server_is_overloaded error; treating it as output committed an empty 200.
-const CODEX_SSE_HANDSHAKE_EVENT_TYPES = new Set([
-  "response.created", "response.in_progress", "response.metadata", "codex.rate_limits", "codex.response.metadata",
-]);
-const CODEX_SSE_BOOTSTRAP_MAX_EVENTS = 16;
-const CODEX_SSE_USER_OUTPUT_PATTERNS = [
-  "event: response.output_text.delta",
-  "event: response.function_call_arguments.delta",
-  '"type":"response.output_text.delta"',
-  '"type":"response.function_call_arguments.delta"',
-];
-const CODEX_SSE_PEEK_BYTES = 256 * 1024;
-const CODEX_MODEL_CAPACITY_MESSAGE = "Selected model is at capacity. Please try a different model.";
-function isCodexResponsesLiteModel(model) {
-  const baseId = String(model || "").replace(/\([^()]+\)\s*$/, "");
-  return getProviderModels("cx").some((entry) => entry.id === baseId && entry.responsesLite === true);
-}
-
-// Codex rejects reasoning state it cannot decrypt (e.g. issued to another account or session).
-const CODEX_INVALID_ENCRYPTED_CONTENT_CODE = "invalid_encrypted_content";
-const ENCRYPTED_REASONING_FIELDS = ["encrypted_content", "reasoning_encrypted_content"];
+const REASONING_SCOPE = Symbol("codexReasoningScope");
+const ENCRYPTED_REASONING = "reasoning.encrypted_content";
+const INVALID_REASONING = "invalid_encrypted_content";
+const MAX_DIAGNOSTIC_CHARS = 2000;
 const CODEX_ERROR_PEEK_BYTES = 16 * 1024;
 const CODEX_ERROR_PEEK_TIMEOUT_MS = 2000;
 
-function isReasoningStateItem(item) {
-  return !!item && typeof item === "object" && !Array.isArray(item)
-    && (item.type === "reasoning" || ENCRYPTED_REASONING_FIELDS.some((field) => field in item));
-}
-
-function hasReasoningState(body) {
-  return Array.isArray(body?.input) && body.input.some(isReasoningStateItem);
-}
-
-// Same approach as the upstream OpenCode executors: drop whole reasoning items (a bare item
-// without its ciphertext is unresolvable when store=false) and strip ciphertext elsewhere.
-function stripReasoningState(body) {
-  body.input = body.input.filter((item) => {
-    if (!item || typeof item !== "object" || Array.isArray(item)) return true;
-    if (item.type === "reasoning") return false;
-    for (const field of ENCRYPTED_REASONING_FIELDS) delete item[field];
-    return true;
-  });
-  return body;
+function rejectedReasoning(error) {
+  if (error?.code === INVALID_REASONING) return true;
+  const message = typeof error === "string" ? error : error?.message;
+  return typeof message === "string" && /encrypted[ _]content.{0,200}(?:could not be (?:verified|decrypted)|was not issued to this caller)/i.test(message.slice(0, MAX_DIAGNOSTIC_CHARS));
 }
 
 // Reads a bounded prefix of a cloned 400 body; the original response stays untouched for the caller.
-async function isInvalidEncryptedContent(response) {
-  if (response?.status !== HTTP_STATUS.BAD_REQUEST || !response.body) return false;
+async function rejectedHttpReasoning(response) {
+  if (!response?.body || response.bodyUsed) return false;
   let reader;
   let timer;
   try {
@@ -89,13 +54,45 @@ async function isInvalidEncryptedContent(response) {
       if (bytes > CODEX_ERROR_PEEK_BYTES) return false;
       text += decoder.decode(chunk.value, { stream: true });
     }
-    return JSON.parse(text + decoder.decode())?.error?.code === CODEX_INVALID_ENCRYPTED_CONTENT_CODE;
+    const payload = JSON.parse(text + decoder.decode());
+    return rejectedReasoning(payload?.error || payload);
   } catch {
     return false;
   } finally {
     clearTimeout(timer);
     reader?.cancel().catch(() => {});
   }
+}
+
+// SSE error patterns inside 200-OK bodies. Some retry same account first; capacity rotates accounts.
+const CODEX_SSE_RETRY_PATTERNS = ["server_is_overloaded", "service_unavailable_error"];
+const CODEX_SSE_ACCOUNT_FALLBACK_PATTERNS = ["selected model is at capacity", "model_at_capacity"];
+// Handshake events carry no generated output. Holding them keeps the downstream response
+// uncommitted so an overload rejection inside the 200 stream can fail over to another account.
+// Codex sends `response.metadata` (moderation metadata) between response.in_progress and an
+// in-stream server_is_overloaded error; treating it as output committed an empty 200.
+const CODEX_SSE_HANDSHAKE_EVENT_TYPES = new Set([
+  "response.created", "response.in_progress", "response.metadata", "codex.rate_limits", "codex.response.metadata",
+]);
+const CODEX_SSE_BOOTSTRAP_MAX_EVENTS = 16;
+// While a request waits in Codex's queue it sends `: keep-alive` comments (about every 6s) and
+// `keepalive` data events. These heartbeats carry no output and do not count toward
+// CODEX_SSE_BOOTSTRAP_MAX_EVENTS: counting them released the stream after a ~79s wait, before the
+// overload arrived. The hold is bounded by time instead, kept below the 5-minute request timeout
+// some clients use. Past either limit the stream is released untouched.
+const CODEX_SSE_HEARTBEAT_EVENT_TYPES = new Set(["keepalive"]);
+const CODEX_SSE_BOOTSTRAP_MAX_WAIT_MS = 4 * 60 * 1000;
+const CODEX_SSE_USER_OUTPUT_PATTERNS = [
+  "event: response.output_text.delta",
+  "event: response.function_call_arguments.delta",
+  '"type":"response.output_text.delta"',
+  '"type":"response.function_call_arguments.delta"',
+];
+const CODEX_SSE_PEEK_BYTES = 256 * 1024;
+const CODEX_MODEL_CAPACITY_MESSAGE = "Selected model is at capacity. Please try a different model.";
+function isCodexResponsesLiteModel(model) {
+  const baseId = String(model || "").replace(/\([^()]+\)\s*$/, "");
+  return getProviderModels("cx").some((entry) => entry.id === baseId && entry.responsesLite === true);
 }
 
 // Server-generated item id prefixes that Codex /responses cannot resolve when store=false
@@ -220,6 +217,9 @@ function resolveCacheSessionId(body, credentials) {
 
 function normalizeReasoningEffort(model, value) {
   const supportedLevels = getThinkingLevels("codex", model);
+  if (value === CODEX_PERSISTENT.level) {
+    return supportedLevels?.includes(value) ? CODEX_PERSISTENT.wireEffort : undefined;
+  }
   if (supportedLevels?.includes(value)) return value;
   if (isCodexResponsesLiteModel(model) && (value === "none" || value === "minimal")) return "low";
   if (value === "ultra" && supportedLevels?.includes("max")) return "max";
@@ -299,9 +299,9 @@ function codexOverloadPattern(errorBody) {
     || null;
 }
 
-// Classify a buffered frame: comment (no data yet), handshake (no generated output),
-// overload (rotate account), terminal (non-overload failure, forwarded in-stream),
-// or output (commit the stream).
+// Classify a buffered frame: comment (no data yet), heartbeat (queue keepalive event),
+// handshake (no generated output), overload (rotate account), terminal (non-overload failure,
+// forwarded in-stream), or output (commit the stream).
 function classifyCodexBootstrapFrame(frame) {
   const lines = frame.split("\n");
   const dataLines = lines.filter((line) => line.startsWith("data:"));
@@ -317,10 +317,12 @@ function classifyCodexBootstrapFrame(frame) {
   const eventType = lines.find((line) => line.startsWith("event:"))?.slice(6).trim() || payload?.type || "";
   const errorBody = extractCodexBootstrapErrorBody(payload, eventType);
   if (errorBody || eventType === "error" || eventType === "response.failed") {
+    if (rejectedReasoning(errorBody)) return { kind: INVALID_REASONING };
     const matched = codexOverloadPattern(errorBody);
     if (matched) return { kind: "overload", matched, message: extractSseErrorMessage(frame, matched) };
     return { kind: "terminal" };
   }
+  if (CODEX_SSE_HEARTBEAT_EVENT_TYPES.has(eventType)) return { kind: "heartbeat" };
   if (CODEX_SSE_HANDSHAKE_EVENT_TYPES.has(eventType)) return { kind: "handshake" };
   return { kind: "output" };
 }
@@ -330,7 +332,7 @@ function codexSseErrorResponse(status, message) {
     error: {
       message,
       type: status >= 500 ? "server_error" : "invalid_request_error",
-      code: status === HTTP_STATUS.SERVICE_UNAVAILABLE ? "service_unavailable" : "upstream_error",
+      code: message === INVALID_REASONING ? INVALID_REASONING : status === HTTP_STATUS.SERVICE_UNAVAILABLE ? "service_unavailable" : "upstream_error",
     }
   }), {
     status,
@@ -397,9 +399,9 @@ export class CodexExecutor extends BaseExecutor {
   async prefetchImages(body) {
     if (!Array.isArray(body?.input)) return;
     for (const item of body.input) {
-      if (!Array.isArray(item.content)) continue;
+      if (!Array.isArray(item?.content)) continue;
       const pending = item.content.map(async (c) => {
-        if (c.type !== "image_url") return c;
+        if (c?.type !== "image_url") return c;
         const url = typeof c.image_url === "string" ? c.image_url : c.image_url?.url;
         const detail = c.image_url?.detail || "auto";
         if (!url) return c;
@@ -412,15 +414,20 @@ export class CodexExecutor extends BaseExecutor {
   }
 
   async execute(args) {
-    const imgCount = Array.isArray(args.body?.input) ? args.body.input.reduce((n, it) => n + (Array.isArray(it.content) ? it.content.filter(c => c.type === "image_url").length : 0), 0) : 0;
-    const inputLen = Array.isArray(args.body?.input) ? args.body.input.length : 0;
-    dbg("CODEX", `execute start | inputItems=${inputLen} | images=${imgCount} | sessionId=${this._currentSessionId || "pending"}`);
+    const scope = args.reasoningScope || reasoningScope(args);
+    const body = { ...args.body };
+    if (Array.isArray(body.input)) {
+      body.input = body.input.map(item => item && typeof item === "object" && !Array.isArray(item) ? { ...item } : item);
+    }
+    const imgCount = Array.isArray(body.input) ? body.input.reduce((n, it) => n + (Array.isArray(it?.content) ? it.content.filter(c => c?.type === "image_url").length : 0), 0) : 0;
+    const inputLen = Array.isArray(body.input) ? body.input.length : 0;
+    dbg("CODEX", `execute start | inputItems=${inputLen} | images=${imgCount}`);
     if (imgCount > 0) {
       const t0 = Date.now();
-      await this.prefetchImages(args.body);
+      await this.prefetchImages(body);
       dbg("CODEX", `prefetchImages done | ${Date.now() - t0}ms`);
     } else {
-      await this.prefetchImages(args.body);
+      await this.prefetchImages(body);
     }
 
     // Retry loop for SSE-level overloaded errors (200 OK body contains event: error)
@@ -434,28 +441,34 @@ export class CodexExecutor extends BaseExecutor {
     const accountCount = args.credentials?.availableAccountCount;
     const singleAccount = accountCount != null && Number(accountCount) <= 1;
     let attempt = 0;
-    // One-time recovery when Codex cannot decrypt replayed reasoning state
-    // (HTTP 400 invalid_encrypted_content): re-send the exact prepared request (same URL,
-    // headers, account, proxy) with prior reasoning state removed.
-    let reasoningRecoveryUsed = false;
+    let recovered = false;
     while (true) {
-      const result = await super.execute(args);
-      if (!reasoningRecoveryUsed && hasReasoningState(result.transformedBody)
-        && await isInvalidEncryptedContent(result.response)) {
-        reasoningRecoveryUsed = true;
-        let transformedBody = null;
-        try { transformedBody = stripReasoningState(structuredClone(result.transformedBody)); } catch { /* fail-open */ }
-        if (transformedBody) {
-          args.log?.warn?.("RETRY", "CODEX | invalid_encrypted_content → retry once without prior reasoning state");
-          dbg("CODEX", "invalid_encrypted_content → retry once without prior reasoning state");
-          await result.response.body?.cancel().catch(() => {});
-          args = { ...args, replayRequest: { url: result.url, headers: result.headers, transformedBody } };
-          continue;
-        }
-      }
+      const nextBody = { ...body, [REASONING_SCOPE]: recovered ? { ...scope, replay: false, allowHistory: false } : scope };
+      if (Array.isArray(body.tools)) nextBody.tools = body.tools.map(tool => tool && typeof tool === "object" ? { ...tool } : tool);
+      if (body.reasoning && typeof body.reasoning === "object") nextBody.reasoning = { ...body.reasoning };
+      // The executor is shared and the base builds the URL before transformRequest runs, also on
+      // its own retries: keep per-request state on a child so concurrent requests cannot swap URLs.
+      const request = Object.create(this, { _isCompact: { value: !!body._compact } });
+      const result = await super.execute.call(request, { ...args, body: nextBody });
       const peek = await this._peekSseTransientError(result.response, args.clientRequestedStreaming === false);
       if (peek.timeoutError) {
         result.response = errorResponse(HTTP_STATUS.GATEWAY_TIMEOUT, peek.timeoutError.message);
+        return result;
+      }
+      const rejected = result.response?.status === HTTP_STATUS.BAD_REQUEST && await rejectedHttpReasoning(result.response);
+      if (peek.matched === INVALID_REASONING || rejected) {
+        const input = result.transformedBody?.input || nextBody.input;
+        if (!result.response.bodyUsed) {
+          await result.response.body?.cancel().catch(() => args.log?.debug?.("CODEX", "Rejected response already closed"));
+        }
+        if (!recovered && scope.policy.recovery === "retry" && !args.signal?.aborted && Array.isArray(input)
+          && input.some(item => item?.type === RESPONSES_ITEM.REASONING && item.encrypted_content)) {
+          rejectReasoningInput(input, scope);
+          recovered = true;
+          args.log?.warn?.("CODEX", "Retrying once without rejected encrypted reasoning");
+          continue;
+        }
+        result.response = codexSseErrorResponse(HTTP_STATUS.BAD_REQUEST, INVALID_REASONING);
         return result;
       }
       if (!peek.matched) {
@@ -467,6 +480,7 @@ export class CodexExecutor extends BaseExecutor {
             headers: result.response.headers,
           });
         }
+        if (!body._compact) result.response = captureReasoning(result.response, scope);
         return result;
       }
       if (peek.startupOverload && !singleAccount) {
@@ -505,6 +519,7 @@ export class CodexExecutor extends BaseExecutor {
     const bootstrapState = { pending: "" };
     let text = "";
     let bufferedHandshakes = 0;
+    const holdStartedAt = Date.now();
     let matched = null;
     let message = null;
     let accountFallback = false;
@@ -516,6 +531,7 @@ export class CodexExecutor extends BaseExecutor {
           if (isSse) {
             const tail = bootstrapState.pending + decoder.decode();
             const classified = tail.trim() ? classifyCodexBootstrapFrame(tail) : null;
+            if (classified?.kind === INVALID_REASONING) matched = INVALID_REASONING;
             if (classified?.kind === "overload") {
               matched = classified.matched;
               message = classified.message;
@@ -533,6 +549,11 @@ export class CodexExecutor extends BaseExecutor {
           for (const frame of splitSseFrames(bootstrapState, decoded)) {
             if (!frame.trim()) continue;
             const classified = classifyCodexBootstrapFrame(frame);
+            if (classified.kind === INVALID_REASONING) {
+              matched = INVALID_REASONING;
+              release = true;
+              break;
+            }
             if (classified.kind === "overload") {
               matched = classified.matched;
               message = classified.message;
@@ -541,9 +562,14 @@ export class CodexExecutor extends BaseExecutor {
               release = true;
               break;
             }
-            if (classified.kind === "comment" || classified.kind === "handshake") {
-              // Bound the uncommitted window; past the limit the stream is released untouched.
-              if (++bufferedHandshakes > CODEX_SSE_BOOTSTRAP_MAX_EVENTS) {
+            if (classified.kind === "comment" || classified.kind === "heartbeat" || classified.kind === "handshake") {
+              // Bound the uncommitted window; past either limit the stream is released untouched.
+              // Queue heartbeats only count against the time limit.
+              if (classified.kind === "handshake" && ++bufferedHandshakes > CODEX_SSE_BOOTSTRAP_MAX_EVENTS) {
+                release = true;
+                break;
+              }
+              if (Date.now() - holdStartedAt > CODEX_SSE_BOOTSTRAP_MAX_WAIT_MS) {
                 release = true;
                 break;
               }
@@ -630,13 +656,20 @@ export class CodexExecutor extends BaseExecutor {
    * Image fetching is handled separately in prefetchImages() so this stays sync.
    */
   transformRequest(model, body, stream, credentials) {
-    this._isCompact = !!body._compact;
     delete body._compact;
     // Resolve conversation-stable session_id (priority: body → assistant-text → workspace → machine)
     this._currentSessionId = resolveCacheSessionId(body, credentials);
     // Convert string input to array format (Codex API requires input as array)
     const normalized = normalizeResponsesInput(body.input);
-    if (normalized) body.input = normalized;
+    if (normalized) {
+      const scope = body[REASONING_SCOPE] || reasoningScope({ model, body, credentials });
+      body.input = prepareReasoningInput(normalized, scope, body);
+    }
+    if (body.reasoning && typeof body.reasoning === "object") {
+      delete body.reasoning.encrypted_content;
+      delete body.reasoning.signature;
+      delete body.reasoning.thoughtSignature;
+    }
     const upstreamModel = getModelUpstreamId("cx", body.model || model);
     // Register hosted search before choosing transport; Lite cannot execute it.
     const autoWebSearch = body._autoCodexWebSearch === true;
@@ -745,7 +778,8 @@ export class CodexExecutor extends BaseExecutor {
 
     // Include reasoning encrypted content (required by Codex backend for reasoning models)
     if (body.reasoning && body.reasoning.effort && body.reasoning.effort !== 'none') {
-      body.include = ["reasoning.encrypted_content"];
+      const include = Array.isArray(body.include) ? body.include : [];
+      body.include = include.includes(ENCRYPTED_REASONING) ? include : [...include, ENCRYPTED_REASONING];
     }
 
     // Remove unsupported parameters for Codex API

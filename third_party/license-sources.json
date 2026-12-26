@@ -1,6 +1,6 @@
 {
-  "kit": "AZO-1083 offline-kit, verified by AZO-1088",
-  "closure_head": "2e696eccb9c6803c9012642dc8822c1d2642722c",
+  "kit": "Local glibc x64 release build from npm lockfile install",
+  "closure_head": "0.6.5-azox.1 merge tree (parents 6a295bc96fef6d00fd712789f63b4eca255c6434, e6214d74f5830fb8f2301cdf449d471031f0e154)",
   "packages": [
     {
       "path": "node_modules/@aws-sdk/core",
@@ -260,11 +260,11 @@
     {
       "path": "node_modules/@img/sharp-libvips-linux-x64",
       "name": "@img/sharp-libvips-linux-x64",
-      "version": "1.3.4",
+      "version": "1.3.5",
       "license": "LGPL-3.0-or-later",
       "author": "Lovell Fuller <npm@lovell.info>",
       "repository": "git+https://github.com/lovell/sharp-libvips.git",
-      "metadata_sha256": "2c5f6f9abf74c1492622d5dc4e4da056ab0712fd71de61e03a687c88b8cdab4e",
+      "metadata_sha256": "563a6bb86717bbda1f38b2d9f6da19a93f31898679a343b94202da87daef9568",
       "files": [
         {
           "path": "third_party/license-sources/@img/sharp-libvips-linux-x64/README.md",
@@ -275,11 +275,11 @@
     {
       "path": "node_modules/@img/sharp-linux-x64",
       "name": "@img/sharp-linux-x64",
-      "version": "0.35.5",
+      "version": "0.35.6",
       "license": "Apache-2.0",
       "author": "Lovell Fuller <npm@lovell.info>",
       "repository": "git+https://github.com/lovell/sharp.git",
-      "metadata_sha256": "181c58413d16ac3ce035f39c94c614031e03c023d88315712a81ed210c9fa04c",
+      "metadata_sha256": "260404a3cc83c995a7395937638a75697a9bee4ea8641e094cdec74fbe74cd24",
       "files": [
         {
           "path": "third_party/license-sources/@img/sharp-linux-x64/LICENSE",
@@ -290,11 +290,11 @@
     {
       "path": "node_modules/@img/sharp-wasm32",
       "name": "@img/sharp-wasm32",
-      "version": "0.35.5",
+      "version": "0.35.6",
       "license": "Apache-2.0 AND LGPL-3.0-or-later AND MIT",
       "author": "Lovell Fuller <npm@lovell.info>",
       "repository": "git+https://github.com/lovell/sharp.git",
-      "metadata_sha256": "59d5eeaaac1c43434701f08e9ea78648aa54011159ff2eb192550432608e05c1",
+      "metadata_sha256": "93abd64a31b28f8c7ed43d89d47cc10cbf11954aca4e3390a2b5cd7eeeb3dbc0",
       "files": [
         {
           "path": "third_party/license-sources/@img/sharp-wasm32/LICENSE",
@@ -309,12 +309,17 @@
     {
       "path": "node_modules/@next/env",
       "name": "@next/env",
-      "version": "16.4.6",
+      "version": "16.5.3",
       "license": "MIT",
       "author": "Next.js Team <support@vercel.com>",
       "repository": "https://github.com/vercel/next.js",
-      "metadata_sha256": "21b69ed9b6c706fe13652d69e366d17d1a78708678dfb8d319650513fd737c54",
-      "files": []
+      "metadata_sha256": "75422ece4bfc00bcfc294f01477ed7aabd89312c50dcfbadd16ee050e5e90806",
+      "files": [
+        {
+          "path": "third_party/license-sources/@next/env/license.md",
+          "sha256": "ee765244e2d59f5234d474f62e0766fa0c8b99af967fdd4c0cb8dcb0c76ea224"
+        }
+      ]
     },
     {
       "path": "node_modules/@smithy/core",
@@ -394,11 +399,11 @@
     {
       "path": "node_modules/@swc/helpers",
       "name": "@swc/helpers",
-      "version": "0.5.23",
+      "version": "0.5.24",
       "license": "Apache-2.0",
       "author": "강동윤 <kdy1997.dev@gmail.com>",
       "repository": "git+https://github.com/swc-project/swc.git",
-      "metadata_sha256": "10ee79b75759afbf8cfa2b8e5a2eff946c487143e935fc31b2433aa68be84596",
+      "metadata_sha256": "2eaa3bbea6dba1c36531eb28fc50b34f35e9146121fa8f04b7bb5f1ae530ee3f",
       "files": [
         {
           "path": "third_party/license-sources/@swc/helpers/LICENSE",
@@ -669,11 +674,11 @@
     {
       "path": "node_modules/next",
       "name": "next",
-      "version": "16.4.6",
+      "version": "16.5.3",
       "license": "MIT",
       "author": null,
       "repository": "vercel/next.js",
-      "metadata_sha256": "ed29e68845a44d4cd30518dd0df0554fcf6f6ada99b81f4e8798d26dc6964f82",
+      "metadata_sha256": "ab687f610bb4ab4f0be52987927e59d7c212b57ca04277e3b8388c328c59749f",
       "files": [
         {
           "path": "third_party/license-sources/next/license.md",
@@ -699,11 +704,11 @@
     {
       "path": "node_modules/node-forge",
       "name": "node-forge",
-      "version": "1.4.4",
+      "version": "1.4.5",
       "license": "(BSD-3-Clause OR GPL-2.0)",
       "author": "Digital Bazaar, Inc.",
       "repository": "https://github.com/digitalbazaar/forge",
-      "metadata_sha256": "f164a639d524db5f58c3d564f4da8ad4b651b29706c0a36c5b79a3c649e3d442",
+      "metadata_sha256": "bc864e3257c413b85b9ba9c32427e028f0883ce2b54e88cb8c1d4f1c22434ab6",
       "files": [
         {
           "path": "third_party/license-sources/node-forge/LICENSE",
@@ -840,32 +845,32 @@
       ]
     },
     {
-      "path": "node_modules/sharp",
-      "name": "sharp",
-      "version": "0.35.5",
-      "license": "Apache-2.0",
-      "author": "Lovell Fuller <npm@lovell.info>",
-      "repository": "git+https://github.com/lovell/sharp.git",
-      "metadata_sha256": "ad4a2535d72eb638053a38867b1abf43c328cd1c1dbae5cf4172d498365a8b97",
+      "path": "node_modules/semver",
+      "name": "semver",
+      "version": "7.8.6",
+      "license": "ISC",
+      "author": "GitHub Inc.",
+      "repository": "git+https://github.com/npm/node-semver.git",
+      "metadata_sha256": "0a3f93689bb0be4e2fcdabc585da62ae24695f1abefc6974d68968c8918af381",
       "files": [
         {
-          "path": "third_party/license-sources/sharp/LICENSE",
-          "sha256": "73ba74dfaa520b49a401b5d21459a8523a146f3b7518a833eea5efa85130bf68"
+          "path": "third_party/license-sources/semver/LICENSE",
+          "sha256": "4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b"
         }
       ]
     },
     {
-      "path": "node_modules/sharp/node_modules/semver",
-      "name": "semver",
-      "version": "7.8.5",
-      "license": "ISC",
-      "author": "GitHub Inc.",
-      "repository": "git+https://github.com/npm/node-semver.git",
-      "metadata_sha256": "7c94cb7f2a53c27b20d76386ec144c062894dbcc909cfabd0f728c37874b1776",
+      "path": "node_modules/sharp",
+      "name": "sharp",
+      "version": "0.35.6",
+      "license": "Apache-2.0",
+      "author": "Lovell Fuller <npm@lovell.info>",
+      "repository": "git+https://github.com/lovell/sharp.git",
+      "metadata_sha256": "dac77acb8339ad0deca997398efb2ffbfbeb73b81d884c07dd94385873abbaa7",
       "files": [
         {
-          "path": "third_party/license-sources/sharp/node_modules/semver/LICENSE",
-          "sha256": "4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b"
+          "path": "third_party/license-sources/sharp/LICENSE",
+          "sha256": "73ba74dfaa520b49a401b5d21459a8523a146f3b7518a833eea5efa85130bf68"
         }
       ]
     },
@@ -911,6 +916,21 @@
         {
           "path": "third_party/license-sources/styled-jsx/license.md",
           "sha256": "24d4a4580df855c345705b3016404f0c9da7e7674dc3b21a3ce7d0e5d0c37e2d"
+        }
+      ]
+    },
+    {
+      "path": "node_modules/undici",
+      "name": "undici",
+      "version": "7.30.5",
+      "license": "MIT",
+      "author": null,
+      "repository": "git+https://github.com/nodejs/undici.git",
+      "metadata_sha256": "30829efd458e2997164cbb94847b9bed167b78c4066b5c7b0d0a42244bfe2820",
+      "files": [
+        {
+          "path": "third_party/license-sources/undici/LICENSE",
+          "sha256": "a6db8096b2707bc0102d256917d4d33f298ba36d8c3f25de067a2b5bb379db27"
         }
       ]
     },

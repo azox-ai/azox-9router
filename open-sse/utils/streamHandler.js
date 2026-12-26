@@ -16,11 +16,13 @@ function getTimeString() {
  * Create stream controller with abort and disconnect detection
  * @param {object} options
  * @param {function} options.onDisconnect - Callback when client disconnects
+ * @param {function} options.onFinish - Called once when the stream ends for any reason
+ * @param {function} options.onActivity - Called for every upstream chunk
  * @param {object} options.log - Logger instance
  * @param {string} options.provider - Provider name
  * @param {string} options.model - Model name
  */
-export function createStreamController({ onDisconnect, onError, log, provider, model, reqTag = "" } = {}) {
+export function createStreamController({ onDisconnect, onError, onFinish, onActivity, log, provider, model, reqTag = "" } = {}) {
   const abortController = new AbortController();
   const startTime = Date.now();
   let disconnected = false;
@@ -40,12 +42,13 @@ export function createStreamController({ onDisconnect, onError, log, provider, m
     startTime,
 
     isConnected: () => !disconnected,
+    onActivity,
 
     // Call when client disconnects
-    // Returns true when this call ran onDisconnect (which releases pending accounting).
     handleDisconnect: (reason = "client_closed") => {
-      if (disconnected) return false;
+      if (disconnected) return;
       disconnected = true;
+      onFinish?.();
 
       // Debug-only: Responses API has no [DONE] sentinel, so codex/droid close the
       // socket on every completed request. "📊 done" is the authoritative outcome line.
@@ -56,16 +59,15 @@ export function createStreamController({ onDisconnect, onError, log, provider, m
       if (abortTimeout) clearTimeout(abortTimeout);
       abortController.abort();
       // Contain caller errors: cancellation must still finalize accounting.
-      // chatCore's callback releases pending before any external hook runs.
       try { onDisconnect?.({ reason, duration: Date.now() - startTime }); }
       catch (err) { dbg("CTRL", `onDisconnect threw: ${err?.message}`); }
-      return Boolean(onDisconnect);
     },
 
     // Call when stream completes normally (no line here — "📊 done" is authoritative)
     handleComplete: () => {
       if (disconnected) return;
       disconnected = true;
+      onFinish?.();
 
       if (abortTimeout) {
         clearTimeout(abortTimeout);
@@ -73,10 +75,11 @@ export function createStreamController({ onDisconnect, onError, log, provider, m
       }
     },
 
-    // Call on error. Returns true when this call ran onError (pending released).
+    // Call on error
     handleError: (error) => {
-      if (disconnected) return false;
+      if (disconnected) return;
       disconnected = true;
+      onFinish?.();
 
       if (abortTimeout) {
         clearTimeout(abortTimeout);
@@ -85,13 +88,12 @@ export function createStreamController({ onDisconnect, onError, log, provider, m
 
       if (error.name === "AbortError") {
         logStream("⚡", "ABORTED");
-        return false;
+        return;
       }
 
       logStream("✗", `ERROR: ${error.message}${error.stack ? `\n    ${error.stack}` : ""}`, true);
       try { onError?.(error); }
       catch (err) { dbg("CTRL", `onError threw: ${err?.message}`); }
-      return Boolean(onError);
     },
 
     abort: () => abortController.abort()
@@ -167,16 +169,13 @@ export function createDisconnectAwareStream(transformStream, streamController, o
         controller.enqueue(value);
       } catch (error) {
         if (cancelled) return;
-        let pendingReleased = false;
         if (!observed?.terminal) {
-          pendingReleased = streamController.handleError(error) === true;
+          streamController.handleError(error);
           try { emitFailure(controller, error?.code === "INCOMPLETE_STREAM" ? INCOMPLETE_STREAM_MESSAGE : (error?.message === "stream stall timeout" ? "stream stall timeout" : "upstream connection lost")); }
           catch { /* downstream may have closed; never expose raw transport errors */ }
         } else streamController.handleComplete();
-        // A stall watchdog may have released pending before this read failed.
-        if (streamController.pendingReleased?.()) pendingReleased = true;
         // An errored transform never runs flush(): close request detail/usage here.
-        try { onTerminate?.(pendingReleased); } catch { /* accounting must not break the response */ }
+        try { onTerminate?.(); } catch { /* accounting must not break the response */ }
         cleanup();
         try { controller.close(); } catch { /* already closed */ }
       }
@@ -186,14 +185,13 @@ export function createDisconnectAwareStream(transformStream, streamController, o
       cancelled = true;
       if (isFinalized?.()) {
         // Accounting already closed on the terminal event (Responses clients
-        // close the socket right after it): release the upstream without a
-        // second pending decrement via onDisconnect.
+        // close the socket right after it): release the upstream without
+        // reporting a completed request as a client disconnect.
         streamController.handleComplete();
         streamController.abort?.();
       } else {
-        const pendingReleased = streamController.handleDisconnect(reason || "cancelled") === true
-          || streamController.pendingReleased?.() === true;
-        try { onTerminate?.(pendingReleased); } catch { /* account finalization cannot write to the closed client */ }
+        streamController.handleDisconnect(reason || "cancelled");
+        try { onTerminate?.(); } catch { /* account finalization cannot write to the closed client */ }
       }
       // Await propagation so the upstream body is released before the client
       // cancellation settles (pipeThrough chains cancel asynchronously).
@@ -227,7 +225,6 @@ export function pipeWithDisconnect(providerResponse, transformStream, streamCont
   let totalBytes = 0;
   let lastChunkAt = Date.now();
   let abortMessage = "upstream connection lost";
-  let pendingReleased = false;
   const t0 = Date.now();
   const tag = "STREAM";
   const clearStall = () => {
@@ -241,11 +238,9 @@ export function pipeWithDisconnect(providerResponse, transformStream, streamCont
       dbg(tag, `STALL TIMEOUT ${stallTimeoutMs}ms | chunks=${chunkCount} | bytes=${totalBytes} | sinceLast=${Date.now() - lastChunkAt}ms`);
       if (transformStream.isFinalized?.()) {
         // Accounting already closed on the terminal event; only release the
-        // idle upstream socket, never decrement pending a second time.
+        // idle upstream socket.
         streamController.handleComplete();
-      } else if (streamController.handleError?.(new Error("stream stall timeout")) === true) {
-        pendingReleased = true;
-      }
+      } else streamController.handleError?.(new Error("stream stall timeout"));
       streamController.abort?.();
     }, stallTimeoutMs);
   };
@@ -257,12 +252,9 @@ export function pipeWithDisconnect(providerResponse, transformStream, streamCont
     signal: streamController.signal,
     startTime: streamController.startTime,
     isConnected: () => streamController.isConnected(),
-    pendingReleased: () => pendingReleased,
     handleComplete: () => { dbg(tag, `complete | chunks=${chunkCount} | bytes=${totalBytes} | dur=${Date.now() - t0}ms`); clearStall(); streamController.handleComplete(); },
-    // The stall timer can run handleError before pull() sees the abort; remember
-    // that it released pending accounting so finalization does not release twice.
-    handleError: (e) => { dbg(tag, `error: ${e?.message} | chunks=${chunkCount} | bytes=${totalBytes} | dur=${Date.now() - t0}ms`); clearStall(); if (streamController.handleError(e) === true) pendingReleased = true; return pendingReleased; },
-    handleDisconnect: (r) => { dbg(tag, `disconnect: ${r} | chunks=${chunkCount} | bytes=${totalBytes} | dur=${Date.now() - t0}ms`); clearStall(); if (streamController.handleDisconnect(r) === true) pendingReleased = true; return pendingReleased; },
+    handleError: (e) => { dbg(tag, `error: ${e?.message} | chunks=${chunkCount} | bytes=${totalBytes} | dur=${Date.now() - t0}ms`); clearStall(); streamController.handleError(e); },
+    handleDisconnect: (r) => { dbg(tag, `disconnect: ${r} | chunks=${chunkCount} | bytes=${totalBytes} | dur=${Date.now() - t0}ms`); clearStall(); streamController.handleDisconnect(r); },
     abort: () => { clearStall(); streamController.abort(); }
   };
 
@@ -271,6 +263,7 @@ export function pipeWithDisconnect(providerResponse, transformStream, streamCont
 
   const upstreamTap = new TransformStream({
     transform(chunk, controller) {
+      streamController.onActivity?.();
       chunkCount++;
       const sz = chunk?.byteLength || chunk?.length || 0;
       totalBytes += sz;

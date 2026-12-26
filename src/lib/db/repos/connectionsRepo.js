@@ -2,6 +2,64 @@ import { v4 as uuidv4 } from "uuid";
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 
+const CATALOG_SCOPE = "providerModels";
+
+export async function readProviderCatalogs(providers) {
+  const catalogs = new Map();
+  if (!providers.size) return catalogs;
+  const db = await getAdapter();
+  const rows = providers.size === 1
+    ? db.all("SELECT key, value FROM kv WHERE scope = ? AND key = ?", [CATALOG_SCOPE, providers.values().next().value])
+    : db.all("SELECT key, value FROM kv WHERE scope = ?", [CATALOG_SCOPE]);
+  for (const { key, value } of rows) {
+    if (!providers.has(key)) continue;
+    const entry = parseJson(value);
+    if (entry?.provider === key && Array.isArray(entry.models) && entry.models.length) {
+      catalogs.set(key, entry);
+    }
+  }
+  return catalogs;
+}
+
+export async function listCatalogProviders() {
+  const db = await getAdapter();
+  return db.all(`SELECT DISTINCT c.provider, kv.key AS savedId FROM providerConnections c
+                 LEFT JOIN kv ON kv.scope = ? AND kv.key = c.provider WHERE c.isActive = 1`, [CATALOG_SCOPE]);
+}
+
+export async function saveProviderCatalog(conn, catalog) {
+  const db = await getAdapter();
+  return db.transaction(() => {
+    const current = rowToConn(db.get("SELECT * FROM providerConnections WHERE id = ?", [conn.id]));
+    if (!current?.isActive || catalogSourceChanged(conn, current)) return false;
+    db.run(
+      `INSERT INTO kv(scope, key, value) VALUES(?, ?, ?)
+       ON CONFLICT(scope, key) DO UPDATE SET value = excluded.value`,
+      [CATALOG_SCOPE, conn.provider, stringifyJson(catalog)]
+    );
+    return true;
+  });
+}
+
+function catalogSourceChanged(before, after) {
+  return before.provider !== after.provider || before.apiKey !== after.apiKey ||
+    before.email !== after.email || before.authType !== after.authType || before.projectId !== after.projectId ||
+    (before.authType === "access_token" && before.accessToken !== after.accessToken) ||
+    ["baseUrl", "region", "kimchiEndpoint", "chatgptAccountId", "projectId", "antigravityAccountBinding"].some((key) =>
+      before.providerSpecificData?.[key] !== after.providerSpecificData?.[key]);
+}
+
+function clearUnusedCatalog(db, provider, excludeId) {
+  const result = db.run(`DELETE FROM kv WHERE scope = ? AND key = ? AND NOT EXISTS
+          (SELECT 1 FROM providerConnections WHERE provider = ? AND id != ?)`,
+    [CATALOG_SCOPE, provider, provider, excludeId]);
+  if (result.changes) globalThis.__routerModelSync?.forget(provider);
+}
+
+function scheduleCatalog(conn) {
+  if (conn?.isActive) globalThis.__routerModelSync?.enqueue(conn);
+}
+
 const OPTIONAL_FIELDS = [
   "displayName", "email", "globalPriority", "defaultModel",
   "accessToken", "refreshToken", "expiresAt", "tokenType",
@@ -36,6 +94,15 @@ function resetHealthStateOnActivation(existing, patch) {
     if (key.startsWith(MODEL_LOCK_PREFIX)) normalized[key] = null;
   }
 
+  // Both OAuth reconnection and a duplicate sign-in activate the row inside this transaction.
+  if (existing.provider === "antigravity" && patch.authType === "oauth" && patch.providerSpecificData?.antigravityAccountBinding) {
+    const binding = existing.providerSpecificData?.antigravityAccountBinding;
+    const sameAccount = binding
+      ? binding === patch.providerSpecificData.antigravityAccountBinding
+      : existing.email && existing.email.trim().toLowerCase() === patch.email?.trim().toLowerCase();
+    if (!sameAccount) throw new Error("Sign in with the original Google account or add a separate Antigravity connection.");
+    normalized.providerSpecificData = { ...existing.providerSpecificData, ...patch.providerSpecificData };
+  }
   return normalized;
 }
 
@@ -332,6 +399,7 @@ export async function createProviderConnection(data, options = {}) {
       }
       const normalized = resetHealthStateOnActivation(existing, data);
       const merged = { ...existing, ...normalized, updatedAt: now };
+      if (catalogSourceChanged(existing, merged)) clearUnusedCatalog(db, existing.provider, existing.id);
       upsert(db, merged);
       result = merged;
       return;
@@ -377,6 +445,7 @@ export async function createProviderConnection(data, options = {}) {
     result = conn;
   });
 
+  scheduleCatalog(result);
   return result;
 }
 
@@ -388,6 +457,7 @@ export async function updateProviderConnection(id, data, options = {}) {
   options.beforeCommit?.();
   if (options.shouldCommit && !options.shouldCommit()) return null;
   let result;
+  let resync = false;
   db.transaction(() => {
     if (options.signal?.aborted) throw options.signal.reason ?? new DOMException("Request aborted", "AbortError");
     if (options.shouldCommit && !options.shouldCommit()) { result = null; return; }
@@ -415,10 +485,14 @@ export async function updateProviderConnection(id, data, options = {}) {
     } : normalized;
     const merged = { ...existing, ...guarded, updatedAt: new Date().toISOString() };
     upsert(db, merged);
+    const changed = catalogSourceChanged(existing, merged);
+    if (changed) clearUnusedCatalog(db, existing.provider, id);
+    resync = changed || (!existing.isActive && merged.isActive);
     if (data.priority !== undefined) reorderInTx(db, existing.provider);
     result = merged;
   });
   if (result) options.afterCommit?.(result);
+  if (resync) scheduleCatalog(result);
   return result;
 }
 
@@ -505,6 +579,7 @@ export async function deletePortalManagedConnection(externalId) {
       db.run(`DELETE FROM providerConnections WHERE id = ?`, [connection.id]);
     }
     for (const provider of new Set(connections.map((connection) => connection.provider))) {
+      clearUnusedCatalog(db, provider, "");
       reorderInTx(db, provider);
     }
     deleted = true;
@@ -527,6 +602,7 @@ export async function deleteProviderConnection(id) {
       );
     }
     db.run(`DELETE FROM providerConnections WHERE id = ?`, [id]);
+    clearUnusedCatalog(db, row.provider, id);
     reorderInTx(db, row.provider);
     ok = true;
   });
@@ -547,9 +623,11 @@ export async function deleteProviderConnectionsByProvider(providerId) {
         [PORTAL_DELETION_SCOPE, externalId]
       );
     }
+    db.run("DELETE FROM kv WHERE scope = ? AND key = ?", [CATALOG_SCOPE, providerId]);
     db.run(`DELETE FROM providerConnections WHERE provider = ?`, [providerId]);
     count = rows.length;
   });
+  globalThis.__routerModelSync?.forget(providerId);
   return count;
 }
 

@@ -6,6 +6,7 @@ const seams = vi.hoisted(() => ({
   execute: vi.fn(),
   parseError: vi.fn(),
   pending: vi.fn(),
+  released: vi.fn(),
   appendLog: vi.fn(async () => {}),
   saveDetail: vi.fn(async () => {}),
 }));
@@ -101,13 +102,22 @@ async function settle(call, milliseconds = 100) {
 
 function assertAccounting(call, status) {
   expect(call.success).not.toHaveBeenCalled();
-  expect(seams.pending.mock.calls.map(args => args[3])).toEqual([true, false]);
+  expect(seams.pending.mock.calls.map(args => args[3])).toEqual([true]);
+  expect(seams.released).toHaveBeenCalledTimes(1);
   expect(seams.appendLog.mock.calls.at(-1)[0].status).toBe(`FAILED ${status}`);
   expect(seams.saveDetail.mock.calls.at(-1)[0].response.status).toBe(status);
 }
 
 describe("real handleChatCore upstream error cancellation", () => {
-  beforeEach(() => { vi.clearAllMocks(); vi.useFakeTimers(); });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    // Same contract as usageRepo: finish() is idempotent per request handle.
+    seams.pending.mockImplementation(() => {
+      let done = false;
+      return { touch() {}, finish() { if (!done) { done = true; seams.released(); } } };
+    });
+  });
   afterEach(() => { vi.useRealTimers(); });
 
   it("cancels an already-aborted error body without starting its reader", async () => {
