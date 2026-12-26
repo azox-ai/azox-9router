@@ -36,6 +36,7 @@ import { prefetchRemoteImages } from "../translator/concerns/prefetch.js";
 import { defaultClaudeToolType, shouldDefaultClaudeToolType } from "../translator/concerns/toolCall.js";
 import { resolveSessionId } from "../utils/sessionManager.js";
 import { InvalidCodexToolHistoryError } from "../translator/concerns/codexToolHistory.js";
+import { repairMissingCallIds } from "../translator/concerns/responsesMissingCallId.js";
 import { captureReasoning, prepareReasoningInput } from "../services/codexThinkingStore.js";
 import {
   captureSignedTurns, cleanChatMessage, completeImportedToolHistory, isolateThinkingBlocks, prepareSignedTurns, reasoningScope,
@@ -134,6 +135,22 @@ export async function handleChatCore({ body, modelInfo, credentials, accountChan
   const preTranslateRtkLine = formatRtkLog(preTranslateRtk);
   if (preTranslateRtkLine) console.log(preTranslateRtkLine);
 
+  // OpenAI allows `stream: null` and treats it as omitted. Drop it from a copy so
+  // the rules below see one case and no upstream receives the null.
+  if (sourceFormat === FORMATS.OPENAI_RESPONSES && body.stream === null) {
+    body = { ...body };
+    delete body.stream;
+  }
+
+  // Before translation, so every upstream gets the same repaired history.
+  if (sourceFormat === FORMATS.OPENAI_RESPONSES) {
+    const repaired = repairMissingCallIds(body.input);
+    if (repaired.paired + repaired.keptAsText > 0) {
+      body = { ...body, input: repaired.input };
+      log?.warn?.("TOOLHISTORY", `results without call_id: ${repaired.paired} paired, ${repaired.keptAsText} kept as text`);
+    }
+  }
+
   const clientRequestedStreaming = body.stream === true || sourceFormat === FORMATS.ANTIGRAVITY || sourceFormat === FORMATS.GEMINI || sourceFormat === FORMATS.GEMINI_CLI;
   const providerRequiresStreaming = PROVIDERS[provider]?.forceStream === true;
   let stream = providerRequiresStreaming ? true : (body.stream !== false);
@@ -157,6 +174,13 @@ export async function handleChatCore({ body, modelInfo, credentials, accountChan
   const clientPrefersJson = acceptHeader.includes("application/json");
   const clientPrefersSSE = acceptHeader.includes("text/event-stream");
   if (clientPrefersJson && !clientPrefersSSE && body.stream !== true && !providerRequiresStreaming) {
+    stream = false;
+  }
+
+  // The Responses API is non-streaming when `stream` is omitted. The upstream body
+  // omits it too and gets JSON back, which the streaming handler cannot relay.
+  // Chat and Claude upstreams only: the JSON handler does not build a Responses body for the rest.
+  if (sourceFormat === FORMATS.OPENAI_RESPONSES && [FORMATS.OPENAI, FORMATS.CLAUDE].includes(targetFormat) && body.stream === undefined && !clientPrefersSSE && !providerRequiresStreaming) {
     stream = false;
   }
 

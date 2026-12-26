@@ -13,6 +13,7 @@ import {
   coerceResponsesArguments,
   coerceResponsesOutput,
 } from "../formats/responsesApi.js";
+import { ensureToolCallIds, fixMissingToolResponses } from "../concerns/toolCall.js";
 import { ROLE, OPENAI_BLOCK, RESPONSES_ITEM } from "../schema/index.js";
 import { RESPONSES_NAMESPACES, RESPONSES_TOOL } from "../schema/blocks.js";
 
@@ -89,10 +90,19 @@ function prepareTools(tools, choice) {
   return { flattenedTools, namespaces, flattenName, toolChoice };
 }
 
+// Chat-style tool_calls on a role-based assistant item, copied so later
+// normalization never touches the client's body. Nameless calls are dropped (#444).
+function copyChatToolCalls(item) {
+  if (item.role !== ROLE.ASSISTANT || !Array.isArray(item.tool_calls)) return [];
+  return item.tool_calls
+    .filter(tc => typeof tc?.function?.name === "string" && tc.function.name.trim() !== "")
+    .map(tc => ({ ...tc, function: { ...tc.function } }));
+}
+
 /**
  * Convert OpenAI Responses API request to OpenAI Chat Completions format
  */
-export function openaiResponsesToOpenAIRequest(model, body, stream, credentials) {
+export function openaiResponsesToOpenAIRequest(model, body, stream, credentials, options = {}) {
   const result = { ...body };
   // Only the translator may populate these request-local lookups.
   delete result._toolNameMap;
@@ -114,6 +124,7 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials)
   let pendingReasoning = "";
   let pendingReasoningEncrypted = "";
   const customToolNames = new Set();
+  let hasChatToolCalls = false;
 
   const responseTools = [
     ...(Array.isArray(body.tools) ? body.tools : []),
@@ -178,6 +189,14 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials)
         })
         : item.content;
       const msg = { role: item.role, content };
+      // Some clients replay Chat-style history here; keep each call and its result paired.
+      const toolCallId = item.tool_call_id || item.call_id;
+      if (item.role === ROLE.TOOL && toolCallId) msg.tool_call_id = toolCallId;
+      const chatToolCalls = copyChatToolCalls(item);
+      if (chatToolCalls.length > 0) {
+        msg.tool_calls = chatToolCalls;
+        hasChatToolCalls = true;
+      }
       // Attach buffered reasoning to assistant turn (required by xiaomi-mimo + store=false continuity)
       if (item.role === ROLE.ASSISTANT) attachPendingReasoning(msg);
       else {
@@ -254,6 +273,13 @@ export function openaiResponsesToOpenAIRequest(model, body, stream, credentials)
     for (const tr of pendingToolResults) {
       result.messages.push(tr);
     }
+  }
+
+  // translateRequest repairs body.messages before translation, which misses calls
+  // that arrive in body.input; give the ones kept above the same treatment.
+  if (hasChatToolCalls) {
+    ensureToolCallIds(result);
+    if (options.repairMissingToolResponses !== false) fixMissingToolResponses(result);
   }
 
   // Convert tools format.

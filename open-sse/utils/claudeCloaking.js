@@ -396,6 +396,16 @@ function autoToolChoice(toolChoice) {
 }
 
 /**
+ * Anthropic answers 400 to a forced tool while thinking is on. Keep thinking and
+ * let the model choose, for providers finalizeClaudeRequest does not cover.
+ */
+export function relaxForcedToolChoice(body) {
+  if (isForcedToolChoice(body?.tool_choice) && isThinkingActive(body)) {
+    body.tool_choice = autoToolChoice(body.tool_choice);
+  }
+}
+
+/**
  * Drop the parameter combinations Anthropic answers with HTTP 400:
  * - forced tool_choice while thinking is on (models that cannot turn thinking
  *   off fall back to auto tool choice, the rest lose thinking for this turn)
