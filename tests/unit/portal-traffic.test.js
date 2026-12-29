@@ -65,7 +65,7 @@ it.each([
 
 it("sums successful requests per connection, model and step", async () => {
   addUsage(T - 1, "c1", null);
-  addUsage(T, "c1", '{"cached_tokens":40,"cache_creation_input_tokens":0}');
+  addUsage(T, "c1", '{"cached_tokens":40,"cache_creation_input_tokens":0,"reasoning_tokens":6}');
   addUsage(T + 59, "c1", '{"cache_read_input_tokens":5,"cache_creation_input_tokens":30}');
   addUsage(T + 60, "c1", "not json");
   addUsage(T + 60, null, null, "other");
@@ -73,9 +73,9 @@ it("sums successful requests per connection, model and step", async () => {
   const { buckets } = await read(T, T + 120);
   expect(buckets).toHaveLength(3);
   expect(buckets).toEqual(expect.arrayContaining([
-    { t: T, connectionId: "c1", provider: "codex", model: "gpt-test", ok: 2, failed: 0, tokensIn: 200, tokensOut: 20, cached: 45, cacheWrite: 30, durationMs: 0 },
-    { t: T + 60, connectionId: "c1", provider: "codex", model: "gpt-test", ok: 1, failed: 0, tokensIn: 100, tokensOut: 10, cached: 0, cacheWrite: null, durationMs: 0 },
-    { t: T + 60, connectionId: null, provider: "codex", model: "other", ok: 1, failed: 0, tokensIn: 100, tokensOut: 10, cached: 0, cacheWrite: null, durationMs: 0 },
+    { t: T, connectionId: "c1", provider: "codex", model: "gpt-test", ok: 2, failed: 0, tokensIn: 200, tokensOut: 20, cached: 45, cacheWrite: 30, reasoning: 6, durationMs: 0 },
+    { t: T + 60, connectionId: "c1", provider: "codex", model: "gpt-test", ok: 1, failed: 0, tokensIn: 100, tokensOut: 10, cached: 0, cacheWrite: null, reasoning: null, durationMs: 0 },
+    { t: T + 60, connectionId: null, provider: "codex", model: "other", ok: 1, failed: 0, tokensIn: 100, tokensOut: 10, cached: 0, cacheWrite: null, reasoning: null, durationMs: 0 },
   ]));
   expect((await read(T, T + 3600, 3600)).buckets).toHaveLength(2);
 });
