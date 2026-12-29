@@ -768,7 +768,7 @@
     "tests": [
       "tests/unit/portal-traffic.test.js"
     ],
-    "behaviour": "GET /api/internal/portal/traffic?from=&to=&step= (Portal sync token, 60 or 3600 s steps, at most one day) returns requests, failures and tokens per connection and model, plus the connection list without e-mails, keys or credentials. appendRequestLog now counts FAILED statuses per minute in requestFailures, kept 32 days; 499 is not counted.",
+    "behaviour": "GET /api/internal/portal/traffic?from=&to=&step= (Portal sync token, 60 or 3600 s steps, at most one day) returns requests, failures and tokens (cache reads and writes included) per connection and model, plus the connection list without e-mails, keys or credentials. appendRequestLog now counts FAILED statuses per minute in requestFailures, kept 32 days; 499 is not counted.",
     "limit": "Failures are known only from the first start with this version (failuresSince). They are upstream attempts, so one client request that falls back can count more than once. A stream that breaks after it reported usage is still stored as finished, and a finished request without usage is not stored at all.",
     "upstream_status": "AZOX only."
   }

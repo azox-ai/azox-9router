@@ -51,12 +51,15 @@ export async function getPortalTraffic({ from, to, step }) {
   const nodeNames = new Map(nodes.map((node) => [node.id, node.name]));
   const iso = (seconds) => new Date(seconds * 1000).toISOString();
 
+  // Cache writes are null unless every request of the bucket recorded them: a part must not pass for the total.
+  const cacheWrite = "CASE WHEN json_valid(tokens) THEN json_extract(tokens, '$.cache_creation_input_tokens') END";
   // Drivers bind JS numbers as REAL, which would turn "/" into a fractional division.
   const finished = db.all(
     `SELECT CAST(strftime('%s', timestamp) AS INTEGER) / CAST(? AS INTEGER) * ? AS t, connectionId, provider, model,
        COUNT(*) AS ok, SUM(promptTokens) AS tokensIn, SUM(completionTokens) AS tokensOut,
        SUM(CASE WHEN json_valid(tokens) THEN COALESCE(NULLIF(json_extract(tokens, '$.cached_tokens'), 0),
-         json_extract(tokens, '$.cache_read_input_tokens'), 0) ELSE 0 END) AS cached
+         json_extract(tokens, '$.cache_read_input_tokens'), 0) ELSE 0 END) AS cached,
+       CASE WHEN COUNT(${cacheWrite}) = COUNT(*) THEN SUM(${cacheWrite}) END AS cacheWrite
      FROM usageHistory WHERE timestamp >= ? AND timestamp < ?
      GROUP BY 1, connectionId, provider, model`,
     [step, step, iso(from), iso(to)],
@@ -71,6 +74,7 @@ export async function getPortalTraffic({ from, to, step }) {
     t: row.t, connectionId: row.connectionId || null, provider: row.provider || null, model: row.model || null,
     ok: row.ok || 0, failed: row.failed || 0,
     tokensIn: row.tokensIn || 0, tokensOut: row.tokensOut || 0, cached: row.cached || 0,
+    cacheWrite: row.ok ? row.cacheWrite : 0,
     durationMs: 0, // not recorded here
   });
 
