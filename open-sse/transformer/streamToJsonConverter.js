@@ -3,10 +3,21 @@ import { readResponsesJsonChunk } from "../utils/responsesJsonIdleTimeout.js";
 
 const EMPTY_USAGE = { input_tokens: 0, output_tokens: 0, total_tokens: 0 };
 
-function conversionError(code) {
+function conversionError(code, reason) {
   const error = new Error("Upstream Responses stream did not complete successfully");
   error.code = code;
+  if (reason) error.reason = reason;
   return error;
+}
+
+/** Why the upstream failed, for the log only. Quoted text can be part of a prompt, so only field names stay. */
+function failureReason(error) {
+  if (!error || typeof error !== "object") return "";
+  const message = String(error.message || "").replace(/\s+/g, " ")
+    .replace(/(?<!\w)(["'`])(.*?)(?:\1(?!\w)|$)/g, (quoted, _mark, text) => (/^[\w.[\]-]{1,60}$/.test(text) ? quoted : "[...]"))
+    .replace(/\S+@\S+|\b(?:sk|org|sess|user)-[\w-]+/g, "[...]");
+  return [error.code || error.type, error.param, message].filter(Boolean)
+    .map((part) => String(part).replace(/\s+/g, " ").slice(0, 200)).join(": ");
 }
 
 /**
@@ -31,6 +42,7 @@ export async function convertResponsesStreamToJson(stream) {
     incompleteDetails: null,
     terminalOutput: null,
     sawOutput: false,
+    failure: null,
   };
 
   const processFrame = (frame) => {
@@ -70,8 +82,10 @@ export async function convertResponsesStreamToJson(stream) {
       if (Array.isArray(response.output)) state.terminalOutput = response.output;
       state.incompleteDetails = response.incomplete_details || null;
       state.terminal = response.status || (event === "response.done" ? "completed" : event.slice("response.".length));
+      state.failure = response.error || parsed.error;
     } else if (event === "error" || parsed.error) {
       state.terminal = "failed";
+      state.failure = parsed.error || parsed;
     }
   };
 
@@ -94,7 +108,7 @@ export async function convertResponsesStreamToJson(stream) {
   }
 
   if (state.terminal !== "completed" && state.terminal !== "incomplete") {
-    throw conversionError(state.terminal === "failed" ? "upstream_failed" : "missing_terminal");
+    throw conversionError(state.terminal === "failed" ? "upstream_failed" : "missing_terminal", failureReason(state.failure));
   }
   const completedItems = [...state.items.entries()]
     .sort(([a], [b]) => a - b).map(([, item]) => item);

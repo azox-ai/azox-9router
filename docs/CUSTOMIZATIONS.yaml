@@ -768,8 +768,19 @@
     "tests": [
       "tests/unit/portal-traffic.test.js"
     ],
-    "behaviour": "GET /api/internal/portal/traffic?from=&to=&step= (Portal sync token, 60 or 3600 s steps, at most one day) returns requests, failures and tokens (cache reads and writes included) per connection and model, plus the connection list without e-mails, keys or credentials. appendRequestLog now counts FAILED statuses per minute in requestFailures, kept 32 days; 499 is not counted.",
-    "limit": "Failures are known only from the first start with this version (failuresSince). They are upstream attempts, so one client request that falls back can count more than once. A stream that breaks after it reported usage is still stored as finished, and a finished request without usage is not stored at all.",
+    "behaviour": "GET /api/internal/portal/traffic?from=&to=&step= (Portal sync token, 60 or 3600 s steps, at most one day) returns requests, failures and tokens (cache reads, cache writes and recorded reasoning included) per connection and model, plus the connection list without e-mails, keys or credentials. appendRequestLog now counts FAILED statuses per minute in requestFailures, kept 32 days; 499 is not counted.",
+    "limit": "Failures are known only from the first start with this version (failuresSince). They are upstream attempts, so one client request that falls back can count more than once. A stream that breaks after it reported usage is still stored as finished, and a finished request without usage is not stored at all. Reasoning is recorded only for streamed Responses calls, never for Claude, so it is null or too low elsewhere.",
+    "upstream_status": "AZOX only."
+  },
+  "azox_responses_failure_reason": {
+    "files": [
+      "open-sse/transformer/streamToJsonConverter.js",
+      "open-sse/handlers/chatCore/sseToJsonHandler.js"
+    ],
+    "tests": [
+      "tests/unit/openai-responses-nonstream.test.js"
+    ],
+    "behaviour": "When a provider-forced Responses stream fails, the server log names the upstream error code, field and shortened message. Quoted text, e-mails and key-like ids are removed because the message can repeat a prompt. The client still gets the generic 502.",
     "upstream_status": "AZOX only."
   }
 }

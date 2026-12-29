@@ -260,6 +260,28 @@ describe("forced streaming terminal integrity", () => {
     expect(ctx.onRequestSuccess).not.toHaveBeenCalled();
   });
 
+  for (const [name, frame] of [
+    ["response.failed", { response: { status: "failed", error: { code: "invalid_prompt", message: "Rejected\ninput 'SECRET" + "x".repeat(60) + "' for policy " + "y".repeat(400) } } }],
+    ["error", { error: { type: "invalid_prompt", param: "input", message: "Rejected input" } }],
+    ["error", { code: "invalid_prompt", message: "Rejected input" }],
+    ["error", { code: "invalid_prompt", message: "Rejected input 'SECRET words cut off" }],
+  ]) {
+    it(`logs why the upstream sent ${name} (${JSON.stringify(frame).slice(0, 40)}, ${JSON.stringify(frame).length}) without telling the client`, async () => {
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const result = await handleForcedSSEToJson(forcedContext([event(name, frame)]));
+      const line = spy.mock.calls.map((call) => call.join(" ")).join("\n");
+      spy.mockRestore();
+      expect(line).toContain("upstream_failed");
+      expect(line).toContain("invalid_prompt");
+      expect(line).toContain("Rejected input");
+      expect(line).not.toContain("SECRET");
+      expect(line).not.toContain("\n");
+      expect(line.length).toBeLessThan(400);
+      expect(result.response.status).toBe(502);
+      expect(await result.response.text()).not.toMatch(/invalid_prompt|Rejected/);
+    });
+  }
+
   it("preserves incomplete status and details without logging success", async () => {
     const ctx = forcedContext(['event: response.incomplete\r\ndata: {"response":{"id":"r2","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}}\r\n\r\n']);
     const result = await handleForcedSSEToJson(ctx);

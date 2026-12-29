@@ -59,7 +59,8 @@ export async function getPortalTraffic({ from, to, step }) {
        COUNT(*) AS ok, SUM(promptTokens) AS tokensIn, SUM(completionTokens) AS tokensOut,
        SUM(CASE WHEN json_valid(tokens) THEN COALESCE(NULLIF(json_extract(tokens, '$.cached_tokens'), 0),
          json_extract(tokens, '$.cache_read_input_tokens'), 0) ELSE 0 END) AS cached,
-       CASE WHEN COUNT(${cacheWrite}) = COUNT(*) THEN SUM(${cacheWrite}) END AS cacheWrite
+       CASE WHEN COUNT(${cacheWrite}) = COUNT(*) THEN SUM(${cacheWrite}) END AS cacheWrite,
+       SUM(CASE WHEN json_valid(tokens) THEN json_extract(tokens, '$.reasoning_tokens') END) AS reasoning
      FROM usageHistory WHERE timestamp >= ? AND timestamp < ?
      GROUP BY 1, connectionId, provider, model`,
     [step, step, iso(from), iso(to)],
@@ -75,6 +76,7 @@ export async function getPortalTraffic({ from, to, step }) {
     ok: row.ok || 0, failed: row.failed || 0,
     tokensIn: row.tokensIn || 0, tokensOut: row.tokensOut || 0, cached: row.cached || 0,
     cacheWrite: row.ok ? row.cacheWrite : 0,
+    reasoning: row.reasoning ?? null, // what was recorded; many requests record none
     durationMs: 0, // not recorded here
   });
 
