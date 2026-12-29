@@ -43,6 +43,10 @@ const invalid = sseFrame("error", {
   type: "error",
   error: { type: "invalid_request_error", code: "invalid_value", message: "Invalid input." },
 });
+// Shape logged in production on 2026-12-29 when the client's file link answered 403 to OpenAI.
+const LINK_MESSAGE = "Error while downloading file. Upstream status code: 403.";
+const linkError = { type: "invalid_request_error", code: "invalid_value", param: "url", message: LINK_MESSAGE };
+const failedLink = sseFrame("response.failed", { type: "response.failed", response: { id: "resp_1", error: linkError } });
 const failedOverload = sseFrame("response.failed", {
   type: "response.failed",
   response: { error: { type: "service_unavailable_error", code: "server_is_overloaded", message: "Overloaded" } },
@@ -275,5 +279,36 @@ describe("Codex stream release with a single eligible account", () => {
     expect(response.status).toBe(200);
     expect(body.indexOf("response.created")).toBeGreaterThanOrEqual(0);
     expect(body.indexOf("invalid_value")).toBeGreaterThan(body.indexOf("response.created"));
+  });
+});
+
+describe("Codex file link that cannot be downloaded", () => {
+  it.each([
+    ["error event", sseFrame("error", { type: "error", error: linkError })],
+    ["flat error event", sseFrame("error", { ...linkError, type: "error" })],
+    ["response.failed", failedLink],
+    ["response.failed without a closing blank line", failedLink.trimEnd()],
+  ])("answers 400 at once for %s", async (_name, frame) => {
+    for (const clientRequestedStreaming of [true, false]) {
+      const base = mockUpstream(sseResponse(created + inProgress, frame));
+
+      const { response } = await new CodexExecutor().execute({ ...SINGLE_ACCOUNT_ARGS, clientRequestedStreaming });
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({
+        error: { message: LINK_MESSAGE, type: "invalid_request_error", code: "invalid_value" },
+      });
+      expect(base).toHaveBeenCalledTimes(1);
+      base.mockRestore();
+    }
+  });
+
+  it("keeps a stream that already sent output", async () => {
+    mockUpstream(sseResponse(created, outputAdded, failedLink));
+
+    const { response } = await new CodexExecutor().execute(ARGS);
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain(LINK_MESSAGE);
   });
 });
