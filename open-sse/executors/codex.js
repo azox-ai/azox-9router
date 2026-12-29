@@ -16,13 +16,14 @@ import { dbg } from "../utils/debugLog.js";
 import { resolveSessionId } from "../utils/sessionManager.js";
 import { stripCodexUnsupportedPatterns } from "../utils/codexToolSchema.js";
 import { readResponsesJsonChunk, ResponsesJsonIdleTimeoutError } from "../utils/responsesJsonIdleTimeout.js";
-import { errorResponse } from "../utils/error.js";
+import { errorResponse, isFileDownloadError } from "../utils/error.js";
 import { RESPONSES_ITEM } from "../translator/schema/index.js";
 import { captureReasoning, prepareReasoningInput, reasoningScope, rejectReasoningInput } from "../services/codexThinkingStore.js";
 
 const REASONING_SCOPE = Symbol("codexReasoningScope");
 const ENCRYPTED_REASONING = "reasoning.encrypted_content";
 const INVALID_REASONING = "invalid_encrypted_content";
+const BAD_FILE_LINK = "bad_file_link";
 const MAX_DIAGNOSTIC_CHARS = 2000;
 const CODEX_ERROR_PEEK_BYTES = 16 * 1024;
 const CODEX_ERROR_PEEK_TIMEOUT_MS = 2000;
@@ -300,8 +301,8 @@ function codexOverloadPattern(errorBody) {
 }
 
 // Classify a buffered frame: comment (no data yet), heartbeat (queue keepalive event),
-// handshake (no generated output), overload (rotate account), terminal (non-overload failure,
-// forwarded in-stream), or output (commit the stream).
+// handshake (no generated output), overload (rotate account), bad file link (answer 400),
+// terminal (any other failure, forwarded in-stream), or output (commit the stream).
 function classifyCodexBootstrapFrame(frame) {
   const lines = frame.split("\n");
   const dataLines = lines.filter((line) => line.startsWith("data:"));
@@ -318,6 +319,9 @@ function classifyCodexBootstrapFrame(frame) {
   const errorBody = extractCodexBootstrapErrorBody(payload, eventType);
   if (errorBody || eventType === "error" || eventType === "response.failed") {
     if (rejectedReasoning(errorBody)) return { kind: INVALID_REASONING };
+    if (errorBody?.code === "invalid_value" && isFileDownloadError(errorBody.message)) {
+      return { kind: BAD_FILE_LINK, message: errorBody.message };
+    }
     const matched = codexOverloadPattern(errorBody);
     if (matched) return { kind: "overload", matched, message: extractSseErrorMessage(frame, matched) };
     return { kind: "terminal" };
@@ -327,12 +331,12 @@ function classifyCodexBootstrapFrame(frame) {
   return { kind: "output" };
 }
 
-function codexSseErrorResponse(status, message) {
+function codexSseErrorResponse(status, message, code = null) {
   return new Response(JSON.stringify({
     error: {
       message,
       type: status >= 500 ? "server_error" : "invalid_request_error",
-      code: message === INVALID_REASONING ? INVALID_REASONING : status === HTTP_STATUS.SERVICE_UNAVAILABLE ? "service_unavailable" : "upstream_error",
+      code: code || (message === INVALID_REASONING ? INVALID_REASONING : status === HTTP_STATUS.SERVICE_UNAVAILABLE ? "service_unavailable" : "upstream_error"),
     }
   }), {
     status,
@@ -455,6 +459,10 @@ export class CodexExecutor extends BaseExecutor {
         result.response = errorResponse(HTTP_STATUS.GATEWAY_TIMEOUT, peek.timeoutError.message);
         return result;
       }
+      if (peek.matched === BAD_FILE_LINK) {
+        result.response = codexSseErrorResponse(HTTP_STATUS.BAD_REQUEST, peek.message, "invalid_value");
+        return result;
+      }
       const rejected = result.response?.status === HTTP_STATUS.BAD_REQUEST && await rejectedHttpReasoning(result.response);
       if (peek.matched === INVALID_REASONING || rejected) {
         const input = result.transformedBody?.input || nextBody.input;
@@ -531,7 +539,10 @@ export class CodexExecutor extends BaseExecutor {
           if (isSse) {
             const tail = bootstrapState.pending + decoder.decode();
             const classified = tail.trim() ? classifyCodexBootstrapFrame(tail) : null;
-            if (classified?.kind === INVALID_REASONING) matched = INVALID_REASONING;
+            if (classified?.kind === INVALID_REASONING || classified?.kind === BAD_FILE_LINK) {
+              matched = classified.kind;
+              message = classified.message;
+            }
             if (classified?.kind === "overload") {
               matched = classified.matched;
               message = classified.message;
@@ -549,8 +560,9 @@ export class CodexExecutor extends BaseExecutor {
           for (const frame of splitSseFrames(bootstrapState, decoded)) {
             if (!frame.trim()) continue;
             const classified = classifyCodexBootstrapFrame(frame);
-            if (classified.kind === INVALID_REASONING) {
-              matched = INVALID_REASONING;
+            if (classified.kind === INVALID_REASONING || classified.kind === BAD_FILE_LINK) {
+              matched = classified.kind;
+              message = classified.message;
               release = true;
               break;
             }
