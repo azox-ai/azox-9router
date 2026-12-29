@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 import { getMeta, setMeta } from "../helpers/metaStore.js";
+import { recordRequestFailure } from "./trafficRepo.js";
 
 function maskApiKey(key) {
   if (!key || typeof key !== "string") return null;
@@ -837,8 +838,11 @@ function formatLogDate(date = new Date()) {
   return `${pad(date.getDate())}-${pad(date.getMonth() + 1)}-${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-// No-op: request log is now derived from usageHistory table on read.
-export async function appendRequestLog() {}
+// The request log is derived from usageHistory on read, which has no failed
+// requests, so those are counted here for the Portal traffic page.
+export async function appendRequestLog(entry) {
+  await recordRequestFailure(entry);
+}
 
 export async function getRecentLogs(limit = 200) {
   try {

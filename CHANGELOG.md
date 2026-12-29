@@ -1,3 +1,9 @@
+# Unreleased
+
+- AZOX: `GET /api/internal/portal/traffic` gives LLM Portal the requests, failures and tokens per connection and model. It accepts only the Portal sync token and returns no e-mail, key or credential.
+- AZOX: failed upstream attempts are counted per minute in the new `requestFailures` table and kept for 32 days. Failures before the first start with this version are unknown. The pre-schema backup is taken automatically on boot.
+- See [`docs/CUSTOMIZATIONS.yaml`](docs/CUSTOMIZATIONS.yaml) `azox_portal_traffic`.
+
 # v0.6.5-azox.2 (2026-12-26)
 
 - AZOX: `v0.6.5-azox.1` plus the `/v1/responses` fixes that run on Zerouter as `v0.6.1-azox.5` (PR #37). Trace logs are not included. Not deployed yet.

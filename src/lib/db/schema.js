@@ -4,7 +4,8 @@
 // one lightweight DB backup is taken before applying schema changes. Forgetting
 // to bump only skips that backup — it does NOT break the additive auto-sync.
 // AZOX: 4 = combos.sortOrder (AZOX 3) + thinkingCache (upstream 3).
-export const SCHEMA_VERSION = 4;
+// AZOX: 5 = requestFailures (Portal traffic).
+export const SCHEMA_VERSION = 5;
 
 export const PRAGMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -159,6 +160,17 @@ export const TABLES = {
       dateKey: "TEXT PRIMARY KEY",
       data: "TEXT NOT NULL",
     },
+  },
+  // AZOX: failed upstream attempts per minute; usageHistory keeps only finished ones.
+  requestFailures: {
+    columns: {
+      t: "INTEGER NOT NULL",
+      provider: "TEXT NOT NULL",
+      model: "TEXT NOT NULL",
+      connectionId: "TEXT NOT NULL",
+      count: "INTEGER NOT NULL",
+    },
+    primaryKey: "PRIMARY KEY (t, provider, model, connectionId)",
   },
   requestDetails: {
     columns: {
