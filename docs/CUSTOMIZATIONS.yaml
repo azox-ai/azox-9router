@@ -756,5 +756,20 @@
     "behaviour": "A tool result without call_id is paired only when one call of its kind is waiting in the same user turn; otherwise its content is kept as a labelled user message. Outputs are never invented and results with an ID are unchanged. Runs before the Codex history guard, which stays in place.",
     "limit": "A call left without any result is still rejected: by the local guard for Codex, by the upstream for Claude.",
     "upstream_status": "Open upstream: decolua/9router issue 3362, PR 3878."
+  },
+  "azox_portal_traffic": {
+    "files": [
+      "src/lib/db/repos/trafficRepo.js",
+      "src/lib/db/repos/usageRepo.js",
+      "src/lib/db/schema.js",
+      "src/lib/db/index.js",
+      "src/app/api/internal/portal/traffic/route.js"
+    ],
+    "tests": [
+      "tests/unit/portal-traffic.test.js"
+    ],
+    "behaviour": "GET /api/internal/portal/traffic?from=&to=&step= (Portal sync token, 60 or 3600 s steps, at most one day) returns requests, failures and tokens per connection and model, plus the connection list without e-mails, keys or credentials. appendRequestLog now counts FAILED statuses per minute in requestFailures, kept 32 days; 499 is not counted.",
+    "limit": "Failures are known only from the first start with this version (failuresSince). They are upstream attempts, so one client request that falls back can count more than once. A stream that breaks after it reported usage is still stored as finished, and a finished request without usage is not stored at all.",
+    "upstream_status": "AZOX only."
   }
 }
