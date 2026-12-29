@@ -840,7 +840,21 @@
     "tests": [
       "tests/unit/openai-responses-nonstream.test.js"
     ],
-    "behaviour": "When a provider-forced Responses stream fails, the server log names the upstream error code, field and shortened message. Quoted text, e-mails and key-like ids are removed because the message can repeat a prompt. The client still gets the generic 502.",
+    "behaviour": "When a provider-forced Responses stream fails, the server log names the upstream error code, field and shortened message. Quoted text, e-mails and key-like ids are removed because the message can repeat a prompt. The client still gets the generic 502, except for a broken file link (see azox_codex_bad_file_link).",
+    "upstream_status": "AZOX only."
+  },
+  "azox_codex_bad_file_link": {
+    "files": [
+      "open-sse/executors/codex.js",
+      "open-sse/services/combo.js",
+      "open-sse/utils/error.js"
+    ],
+    "tests": [
+      "tests/unit/codex-stream-bootstrap.test.js",
+      "tests/unit/combo-request-scoped-fallback.test.js"
+    ],
+    "behaviour": "When Codex reports invalid_value 'Error while downloading file' before any output, the client gets HTTP 400 with that message, for streaming and JSON requests. No account is locked, and a combo returns the 400 instead of trying its other models.",
+    "limit": "A failure after the first output is still forwarded in the stream. A combo with another provider that could have fetched the link does not try it.",
     "upstream_status": "AZOX only."
   }
 }

@@ -106,4 +106,41 @@ describe("combo fallback — request-scoped 4xx from a member", () => {
     expect(body.error.message).toBe("Request validation failed");
     expect(handleSingleModel).toHaveBeenCalledTimes(2);
   });
+
+  it("stops at once when the request's file link cannot be downloaded", async () => {
+    const message = "[codex/gpt] [400]: Error while downloading file. Upstream status code: 403.";
+    const handleSingleModel = vi.fn(async () => validationError(message));
+    expect(checkFallbackError(400, message, 0, "codex")).toEqual({ shouldFallback: false, cooldownMs: 0, requestScoped: true });
+
+    const result = await handleComboChat({
+      body: { messages: [{ role: "user", content: "hi" }] },
+      models: ["codex/gpt", "provider-b/model-b"],
+      handleSingleModel,
+      log: silentLog,
+      comboStrategy: "fallback",
+    });
+
+    expect(result.status).toBe(400);
+    expect((await result.json()).error.message).toBe(message);
+    expect(handleSingleModel).toHaveBeenCalledTimes(1);
+  });
+
+  it("still advances when a 5xx carries the same wording", async () => {
+    const handleSingleModel = vi.fn(async (_body, modelStr) => (
+      modelStr === "codex/gpt"
+        ? jsonResponse({ error: { message: "Error while downloading file." } }, 500)
+        : jsonResponse({ choices: [{ message: { content: "served by member b" } }] })
+    ));
+
+    const result = await handleComboChat({
+      body: { messages: [{ role: "user", content: "hi" }] },
+      models: ["codex/gpt", "provider-b/model-b"],
+      handleSingleModel,
+      log: silentLog,
+      comboStrategy: "fallback",
+    });
+
+    expect(result.status).toBe(200);
+    expect(handleSingleModel).toHaveBeenCalledTimes(2);
+  });
 });

@@ -294,6 +294,14 @@ export const UPSTREAM_ERROR_BODY_LIMIT_BYTES = DEFAULT_UPSTREAM_ERROR_BODY_LIMIT
 export const UPSTREAM_BODY_STALL_TIMEOUT_MS = DEFAULT_UPSTREAM_BODY_STALL_TIMEOUT_MS;
 
 /**
+ * The provider could not fetch a file link that the client put in its request.
+ * The link needs fixing by the client, so callers answer at once instead of falling back.
+ */
+export function isFileDownloadError(message) {
+  return typeof message === "string" && /error while downloading file/i.test(message);
+}
+
+/**
  * Create error result for chatCore handler
  * @param {number} statusCode - HTTP status code
  * @param {string} message - Error message

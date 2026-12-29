@@ -5,7 +5,7 @@
 import { checkFallbackError, formatRetryAfter } from "./accountFallback.js";
 import { isAbortError, throwIfAborted, waitWithSignal } from "../utils/abort.js";
 import { HTTP_STATUS } from "../config/runtimeConfig.js";
-import { errorResponse, readUpstreamBodyText, unavailableResponse } from "../utils/error.js";
+import { errorResponse, isFileDownloadError, readUpstreamBodyText, unavailableResponse } from "../utils/error.js";
 import { classifyClaudeError } from "../utils/claudeCloaking.js";
 import { CAPABILITY_TIER, createCapabilityRanker } from "./capacityAdapter.js";
 import { parseModel } from "./model.js";
@@ -692,6 +692,12 @@ export async function handleComboChat({
 
       if (!shouldFallback && !requestScoped) {
         log.warn("COMBO", `Model ${modelStr} failed (no fallback)`, { status: result.status });
+        return result;
+      }
+
+      // The link itself is broken: answer now rather than sending the same link to every member.
+      if (result.status === HTTP_STATUS.BAD_REQUEST && isFileDownloadError(errorText)) {
+        log.warn("COMBO", `Model ${modelStr} could not download a file link of the request, not trying others`);
         return result;
       }
 
