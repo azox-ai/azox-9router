@@ -65,19 +65,25 @@ it.each([
 
 it("sums successful requests per connection, model and step", async () => {
   addUsage(T - 1, "c1", null);
-  addUsage(T, "c1", '{"cached_tokens":40}');
-  addUsage(T + 59, "c1", '{"cache_read_input_tokens":5}');
+  addUsage(T, "c1", '{"cached_tokens":40,"cache_creation_input_tokens":0,"reasoning_tokens":6}');
+  addUsage(T + 59, "c1", '{"cache_read_input_tokens":5,"cache_creation_input_tokens":30}');
   addUsage(T + 60, "c1", "not json");
   addUsage(T + 60, null, null, "other");
   addUsage(T + 120, "c1", null);
   const { buckets } = await read(T, T + 120);
   expect(buckets).toHaveLength(3);
   expect(buckets).toEqual(expect.arrayContaining([
-    { t: T, connectionId: "c1", provider: "codex", model: "gpt-test", ok: 2, failed: 0, tokensIn: 200, tokensOut: 20, cached: 45, durationMs: 0 },
-    { t: T + 60, connectionId: "c1", provider: "codex", model: "gpt-test", ok: 1, failed: 0, tokensIn: 100, tokensOut: 10, cached: 0, durationMs: 0 },
-    { t: T + 60, connectionId: null, provider: "codex", model: "other", ok: 1, failed: 0, tokensIn: 100, tokensOut: 10, cached: 0, durationMs: 0 },
+    { t: T, connectionId: "c1", provider: "codex", model: "gpt-test", ok: 2, failed: 0, tokensIn: 200, tokensOut: 20, cached: 45, cacheWrite: 30, reasoning: 6, durationMs: 0 },
+    { t: T + 60, connectionId: "c1", provider: "codex", model: "gpt-test", ok: 1, failed: 0, tokensIn: 100, tokensOut: 10, cached: 0, cacheWrite: null, reasoning: null, durationMs: 0 },
+    { t: T + 60, connectionId: null, provider: "codex", model: "other", ok: 1, failed: 0, tokensIn: 100, tokensOut: 10, cached: 0, cacheWrite: null, reasoning: null, durationMs: 0 },
   ]));
   expect((await read(T, T + 3600, 3600)).buckets).toHaveLength(2);
+});
+
+it("does not report cache writes when one request of the bucket has none recorded", async () => {
+  addUsage(T, "c1", '{"cache_creation_input_tokens":30}');
+  addUsage(T + 1, "c1", '{"cached_tokens":4}');
+  expect((await read(T, T + 60)).buckets).toEqual([expect.objectContaining({ ok: 2, cached: 4, cacheWrite: null })]);
 });
 
 it("counts upstream failures but not cancelled, pending or finished requests", async () => {
@@ -90,7 +96,7 @@ it("counts upstream failures but not cancelled, pending or finished requests", a
   const { buckets, failuresSince } = await read(T, T + 60);
   expect(buckets).toHaveLength(2);
   expect(buckets).toEqual(expect.arrayContaining([
-    expect.objectContaining({ t: T, connectionId: "c1", ok: 0, failed: 3, tokensIn: 0 }),
+    expect.objectContaining({ t: T, connectionId: "c1", ok: 0, failed: 3, tokensIn: 0, cacheWrite: 0 }),
     expect.objectContaining({ t: T, connectionId: null, ok: 0, failed: 1 }),
   ]));
   expect(failuresSince).toBe(T);

@@ -326,7 +326,7 @@ async function readForcedSSE({ providerResponse, sourceFormat, targetFormat, pro
         return createErrorResult(HTTP_STATUS.GATEWAY_TIMEOUT, err.message);
       }
       appendLog({ status: `FAILED ${HTTP_STATUS.BAD_GATEWAY}` });
-      console.error("[ChatCore] Responses API SSE→JSON failed:", err?.code || "conversion_error");
+      console.error("[ChatCore] Responses API SSE→JSON failed:", err?.code || "conversion_error", err?.reason || "");
       return createErrorResult(HTTP_STATUS.BAD_GATEWAY, "Upstream Responses stream failed or ended before a terminal event");
     }
   }
