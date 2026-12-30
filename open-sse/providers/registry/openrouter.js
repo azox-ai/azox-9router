@@ -21,6 +21,8 @@ export default {
     thinkingReplay: { preserveDetails: true },
     baseUrl: "https://openrouter.ai/api/v1/chat/completions",
     thinkingFormat: "openai",
+    // Claude caches only where a request carries cache_control; other vendors cache on their own.
+    quirks: { cacheControlModelPrefixes: ["anthropic/", "~anthropic/"] },
     headers: {
       "HTTP-Referer": "https://endpoint-proxy.local",
       "X-Title": "Endpoint Proxy",

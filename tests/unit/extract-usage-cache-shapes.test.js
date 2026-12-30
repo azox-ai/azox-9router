@@ -56,6 +56,13 @@ describe("extractUsageFromResponse cache surfaces", () => {
     expect(out.cache_creation_input_tokens).toBe(30);
   });
 
+  it("counts OpenRouter cache_write_tokens as cache creation inside the prompt", () => {
+    const out = canonicalizeUsage(extractUsageFromResponse({
+      usage: { prompt_tokens: 5865, completion_tokens: 6, prompt_tokens_details: { cached_tokens: 5168, cache_write_tokens: 693 } },
+    }));
+    expect(out).toMatchObject({ prompt_tokens: 5865, cached_tokens: 5168, cache_creation_input_tokens: 693 });
+  });
+
   it("surfaces flat cached_tokens on the OpenAI branch (SSE-to-JSON shape)", () => {
     const out = extractUsageFromResponse({
       usage: { prompt_tokens: 300, completion_tokens: 10, cached_tokens: 240 },

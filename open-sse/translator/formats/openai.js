@@ -8,6 +8,7 @@ export { VALID_OPENAI_CONTENT_TYPES, VALID_OPENAI_MESSAGE_TYPES };
 // Filter messages to OpenAI standard format
 // Remove: thinking, redacted_thinking, signature, and other non-OpenAI blocks
 // opts.preserveCacheControl: keep cache_control on content blocks (e.g. for DashScope/alicode)
+// opts.liftMessageCacheControl: move a message-level cache_control on string content onto a text block
 // opts.preserveTextParts: keep multiple text parts as separate blocks
 export function filterToOpenAIFormat(body, opts = {}) {
   if (!body.messages || !Array.isArray(body.messages)) return body;
@@ -21,6 +22,11 @@ export function filterToOpenAIFormat(body, opts = {}) {
   body.messages = body.messages.map(msg => {
     // Normalize developer role to system (many providers don't support developer)
     if (msg.role === ROLE.DEVELOPER) msg = { ...msg, role: ROLE.SYSTEM };
+
+    if (opts.liftMessageCacheControl && msg.cache_control && typeof msg.content === "string" && msg.content.trim()) {
+      const { cache_control, ...rest } = msg;
+      msg = { ...rest, content: [{ type: OPENAI_BLOCK.TEXT, text: msg.content, cache_control }] };
+    }
 
     // Keep tool messages as-is (OpenAI format)
     if (msg.role === ROLE.TOOL) return msg;

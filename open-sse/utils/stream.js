@@ -16,6 +16,15 @@ export { COLORS, formatSSE, SSE_DONE, SSE_HEADERS, SSE_HEADERS_NO_BUFFER };
 const encoder = new TextEncoder();
 const TRANSLATE = "translate";
 
+// A usage-only frame that follows the finish chunk. OpenAI sends `choices: []`;
+// OpenRouter repeats the finished choice with an empty delta.
+function isUsageTrailer(chunk) {
+  return Boolean(chunk?.usage) && Array.isArray(chunk.choices) && chunk.choices.every(choice => {
+    const delta = choice?.delta;
+    return !delta?.content && !delta?.reasoning && !delta?.reasoning_content && !delta?.tool_calls?.length;
+  });
+}
+
 /** Frame-aware transformation with a single per-request terminal decision. */
 export function createSSEStream(options = {}) {
   const {
@@ -243,7 +252,7 @@ export function createSSEStream(options = {}) {
       let trailer;
       try { trailer = parseSSEFrame(frame); } catch { return; }
       if (trailer?.done) { done(controller); finalize(); return; }
-      if (trailer?.choices?.length === 0 && trailer.usage) {
+      if (isUsageTrailer(trailer)) {
         // The trailer is the provider's authoritative usage; it replaces any
         // estimate injected into the finish chunk instead of max-merging.
         const real = extractUsage(trailer);
@@ -251,9 +260,13 @@ export function createSSEStream(options = {}) {
           usage = real;
           if (state) state.usage = real;
         }
+        // The finish chunk already went out; drop the repeated choice so clients
+        // see one terminal event and the standard usage-only shape.
+        const repeatsFinish = trailer.choices.length > 0;
+        if (repeatsFinish) trailer.choices = [];
         let raw = frame.raw;
         if (!/\r?\n\r?\n$/.test(raw)) raw = raw.replace(/\r?\n?$/, "\n\n");
-        if (clientFormat === FORMATS.OPENAI) enqueue(controller, translated ? formatSSE(trailer, clientFormat) : raw);
+        if (clientFormat === FORMATS.OPENAI) enqueue(controller, translated || repeatsFinish ? formatSSE(trailer, clientFormat) : raw);
       }
       return;
     }

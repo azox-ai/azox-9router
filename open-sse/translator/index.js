@@ -103,9 +103,12 @@ export function translateRequest(sourceFormat, targetFormat, model, body, stream
   // Expose to downstream translators (gemini-cli/antigravity envelopes) that run after envelope is stripped
   if (credentials) credentials._clientSessionId = clientSessionId;
 
+  const quirks = PROVIDERS[provider]?.quirks;
+  const isCacheControlModel = !!quirks?.cacheControlModelPrefixes?.some(prefix => String(model).startsWith(prefix));
   const translationOptions = {
     repairMissingToolResponses,
-    preserveCacheControl: targetFormat === FORMATS.OPENAI && !!PROVIDERS[provider]?.quirks?.preserveCacheControl,
+    preserveCacheControl: targetFormat === FORMATS.OPENAI && (!!quirks?.preserveCacheControl || isCacheControlModel),
+    liftMessageCacheControl: isCacheControlModel,
     // Real output ceiling for this provider+model, threaded to the Claude→OpenAI
     // leg so adjustMaxTokens caps at it instead of the conservative 64000 default
     // (mirrors openai-to-claude). Undefined falls back to that default.
