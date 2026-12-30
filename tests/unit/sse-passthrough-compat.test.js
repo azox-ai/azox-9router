@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 vi.mock("@/lib/usageDb.js", () => ({ trackPendingRequest: vi.fn(), appendRequestLog: vi.fn(async () => {}), saveRequestDetail: vi.fn(async () => {}), saveUsageHistory: vi.fn(async () => {}), saveUsageStats: vi.fn(async () => {}) }));
 import { FORMATS } from "../../open-sse/translator/formats.js";
 import { createPassthroughStreamWithLogger, createSSETransformStreamWithLogger } from "../../open-sse/utils/stream.js";
+import { canonicalizeUsage } from "../../open-sse/utils/usageTracking.js";
 
 const encoder = new TextEncoder();
 const source = (parts) => new ReadableStream({ start(c) { for (const p of parts) c.enqueue(encoder.encode(p)); c.close(); } });
@@ -55,6 +56,41 @@ describe("OpenAI Chat usage trailer", () => {
     expect(reports).toHaveLength(1);
     expect(reports[0].outcome).toBe("completed");
     expect(reports[0].usage).toMatchObject({ prompt_tokens: 111, completion_tokens: 222 });
+  });
+
+  // OpenRouter's accounting frame repeats the finished choice instead of `choices: []`.
+  const openRouterTrailer = {
+    id: "chatcmpl-trailer", object: "chat.completion.chunk", created: 1,
+    choices: [{ index: 0, delta: { role: "assistant", content: "" }, finish_reason: "stop", native_finish_reason: "end_turn" }],
+    usage: { prompt_tokens: 5865, completion_tokens: 6, total_tokens: 5871, prompt_tokens_details: { cached_tokens: 5168, cache_write_tokens: 693 } },
+  };
+  const finishes = (frames) => frames.filter(f => f !== "[DONE]" && JSON.parse(f).choices.some(c => c.finish_reason));
+
+  it("passthrough accepts OpenRouter's trailer without a second finish", async () => {
+    const reports = [];
+    const stream = createPassthroughStreamWithLogger("openrouter", null, "m", null, { messages: [{ role: "user", content: "x".repeat(8000) }] }, (_c, usage, _t, outcome) => reports.push({ usage, outcome }), null, FORMATS.OPENAI);
+    const text = await drain(source([data(chunk({ role: "assistant", content: "hi" })), data(chunk({}, "stop")), data(openRouterTrailer), "data: [DONE]\n\n"]).pipeThrough(stream));
+    const frames = dataFrames(text);
+    expect(frames.filter(f => f === "[DONE]")).toHaveLength(1);
+    expect(finishes(frames)).toHaveLength(1);
+    expect(JSON.parse(frames.at(-2))).toMatchObject({ choices: [], usage: openRouterTrailer.usage });
+    expect(reports).toHaveLength(1);
+    expect(canonicalizeUsage(reports[0].usage)).toMatchObject({ prompt_tokens: 5865, completion_tokens: 6, cached_tokens: 5168, cache_creation_input_tokens: 693 });
+  });
+
+  it("translated Chat to Chat accepts OpenRouter's trailer without a second finish", async () => {
+    const stream = createSSETransformStreamWithLogger(FORMATS.OPENAI, FORMATS.OPENAI, "openrouter");
+    const frames = dataFrames(await drain(source([data(chunk({ role: "assistant", content: "hi" })), data(chunk({}, "stop")), data(openRouterTrailer), "data: [DONE]\n\n"]).pipeThrough(stream)));
+    expect(finishes(frames)).toHaveLength(1);
+    expect(JSON.parse(frames.at(-2))).toMatchObject({ choices: [], usage: { prompt_tokens: 5865 } });
+  });
+
+  it("ignores a post-finish frame that carries content", async () => {
+    const late = { ...openRouterTrailer, choices: [{ index: 0, delta: { content: "late" }, finish_reason: null }] };
+    const stream = createPassthroughStreamWithLogger("openrouter", null, "m", null, {}, null, null, FORMATS.OPENAI);
+    const text = await drain(source([data(chunk({ role: "assistant", content: "hi" })), data(chunk({}, "stop")), data(late), "data: [DONE]\n\n"]).pipeThrough(stream));
+    expect(text).not.toContain("late");
+    expect(text).not.toContain("5865");
   });
 
   it("passthrough without trailer still closes with exactly one [DONE]", async () => {
